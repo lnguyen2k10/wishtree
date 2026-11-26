@@ -221,7 +221,12 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
   }),[giftSource])
   useEffect(()=>()=>branchParts.forEach(({geometry,material})=>{geometry.dispose();material.dispose()}),[branchParts])
   const attached=useMemo(()=>parcels.filter(item=>item.id!==motion?.parcel?.id),[parcels,motion?.parcel?.id])
-  const anchors=useMemo(()=>branchAnchors(model.root),[model])
+  const anchors=useMemo(()=>branchAnchors(model.root).map(point=>{
+    // Needle cards have transparent margins. Seat the parcel inside the foliage.
+    point.x*=.84
+    point.z*=.84
+    return point
+  }),[model])
   const readyEffect=useRef(false)
   useEffect(()=>()=>{
     for(const material of model.materials)material.dispose()
