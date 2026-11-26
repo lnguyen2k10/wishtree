@@ -64,6 +64,7 @@ export default function Wonderland(){
   const ready=currentDecor.theme==='christmas' && christmasReady
   const musicStop=useRef<(()=>void)|undefined>(undefined)
   const audio=useRef<AudioContext|null>(null)
+  const dock=useRef<HTMLElement>(null)
   const sheet=useRef<HTMLDivElement>(null)
   const wishField=useRef<HTMLTextAreaElement>(null)
   useEffect(()=>{
@@ -73,6 +74,16 @@ export default function Wonderland(){
     return ()=>media.removeEventListener('change',listener)
   },[])
   useEffect(()=>{if(panel)sheet.current?.focus()},[panel])
+  useEffect(()=>{
+    const element=dock.current
+    const root=element?.closest<HTMLElement>('.wl')
+    if(!element || !root)return
+    const fit=()=>root.style.setProperty('--wl-dock-height',element.offsetHeight+'px')
+    const observer=new ResizeObserver(fit)
+    fit()
+    observer.observe(element)
+    return ()=>observer.disconnect()
+  },[entered,panel,motion])
   useEffect(()=>()=>{void audio.current?.close();musicStop.current?.()},[])
   useEffect(()=>{
     if(muted)return
@@ -209,7 +220,7 @@ export default function Wonderland(){
       <h1>WishTree<br/>Wonderland</h1>
       <button className="wl-primary" onClick={()=>{setEntered(true);start('intro')}}>Bước vào Wonderland</button>
     </section>}
-    {entered && !motion && !panel && <section className="wl-dock" aria-label="Wonderland">
+    {entered && !motion && !panel && <section ref={dock} className="wl-dock" aria-label="Wonderland">
       <h1>{decor.title}</h1>
       <p>{decor.theme==='tet'?'Cây mai đón Tết':'Cây Giáng sinh'}</p>
       <div className="wl-actions">
