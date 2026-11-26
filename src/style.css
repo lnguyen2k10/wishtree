@@ -277,3 +277,7 @@ form label.check-field,dialog>label.check-field{display:flex;align-items:center;
 .campaign-report-table table{width:100%;border-collapse:collapse;font-size:.9rem}
 .campaign-report-table :is(th,td){padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
 .campaign-report-table tbody tr:last-child :is(th,td){border-bottom:0}
+
+.app[data-ceremony="true"] .experience-dock{opacity:.12;pointer-events:none}
+.app[data-ceremony="true"][data-phase="4"] .scenery{filter:brightness(1.25) saturate(1.12)}
+.live-ceremony-label{position:absolute;bottom:102px;left:0;right:0;margin:0;text-align:center;color:#ffe2a6;font:1.6rem Georgia,serif;text-shadow:0 2px 16px #000}

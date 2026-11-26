@@ -13,6 +13,7 @@ import { TreeSettings, treeBackgroundUrl, type Decoration, type Backdrop, type G
 import { startTreeMusic } from './tree-music'
 import { downloadKeepsake } from './keepsake'
 import type { SceneGift } from './scene-slots'
+import { playCues } from './wonderland/sound'
 import { durations, type Motion, type SceneParcel } from './wonderland/contract'
 import { linkOutgoingWishes, rememberSent } from './outgoing-wishes'
 import { LayeredScene } from './layered-scene'
@@ -47,7 +48,7 @@ const giftStyles = wraps.map(wrap=>wrap.name)
 const demoCampaign=visualPreview && slug==='thuong-hieu-demo'
 type Tree = {
   title:string; opensAt:string; now:string; giftCount:number; theme:Theme; ownsTree?:boolean; kind?:string
-  turnstileSiteKey?:string; ownerName?:string|null; brandName?:string|null; brandColor?:string|null
+  turnstileSiteKey?:string; ownerName?:string|null; ceremonySeen?:boolean; brandName?:string|null; brandColor?:string|null
   logoUrl?:string|null; terms?:string|null; drawOdds?:number|null; sceneGifts?:SceneGift[]
   backdrop:Backdrop; garland:Garland; music:Music; size?:TreeSize; photo?:string|null; backgroundVersion?:string|null
 }
@@ -154,6 +155,10 @@ function App() {
   const markSceneFailed = useCallback(()=>{setSceneReady(false);setSceneMode(false)},[])
   const [phase, setPhase] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [startingCeremony,setStartingCeremony]=useState(false)
+  const ceremonyRequest=useRef(false)
+  const ceremony=stageMotion?.kind==='ceremony'
+  const animationBusy=playing || ceremony || startingCeremony
   const [openedWish, setOpenedWish] = useState('')
   const [revealFromInbox,setRevealFromInbox]=useState(false)
   const [revealStyle,setRevealStyle]=useState(0)
@@ -414,8 +419,62 @@ function App() {
     finally{if(version===inboxRequest.current)setLoadingInbox(false)}
   }
 
+  function finishCeremony(){
+    setStageMotion(null)
+    setPhase(0)
+    void openInbox(undefined,'all')
+    setInboxState('all')
+  }
+
+  async function startCeremony(replay=false){
+    if(ceremonyRequest.current || animationBusy || sendingAnimation)return
+    ceremonyRequest.current=true
+    setStartingCeremony(true)
+    setError('')
+    try{
+      const response=await fetch('/api/trees/'+slug+'/ceremony',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({replay})
+      })
+      if(!response.ok)throw new Error()
+      const {state}=await response.json()
+      if(state!=='locked')setTree(previous=>({...previous,ceremonySeen:true}))
+      if(state!=='play' || matchMedia('(prefers-reduced-motion: reduce)').matches){
+        finishCeremony()
+        return
+      }
+      setModal(null)
+      setPhase(1)
+      setCountdownFrame(3)
+      setStageMotion({kind:'ceremony',at:performance.now(),length:durations.ceremony})
+    }catch{setError('Chưa bắt đầu được lễ khai mở. Vui lòng thử lại.')}
+    finally{ceremonyRequest.current=false;setStartingCeremony(false)}
+  }
+
+  useEffect(()=>{
+    if(stageMotion?.kind!=='ceremony')return
+    const schedule=(seconds:number,callback:()=>void)=>window.setTimeout(callback,
+      Math.max(0,stageMotion.at+seconds*1000-performance.now()))
+    const timers=[
+      schedule(1,()=>setCountdownFrame(2)),schedule(2,()=>setCountdownFrame(1)),
+      schedule(3,()=>setPhase(2)),schedule(6,()=>setPhase(4)),schedule(9,()=>setPhase(3)),
+      schedule(14,()=>setPhase(4)),schedule(durations.ceremony,finishCeremony),
+    ]
+    return ()=>timers.forEach(clearTimeout)
+  },[stageMotion])
+
+  useEffect(()=>{
+    if(stageMotion?.kind!=='ceremony' || muted)return
+    let audio:AudioContext|undefined
+    try{
+      audio=new AudioContext()
+      playCues(audio,'ceremony',.36,(performance.now()-stageMotion.at)/1000)
+      void audio.resume().catch(()=>{})
+    }catch{}
+    return ()=>{if(audio)void audio.close().catch(()=>{})}
+  },[stageMotion,muted])
+
   async function openBranch(parcel:SceneParcel){
-    if(!tree.ownsTree || branchLookup.current || openingGift || modal || playing || sendingAnimation)return
+    if(!tree.ownsTree || branchLookup.current || openingGift || modal || animationBusy || sendingAnimation)return
     branchLookup.current=true
     try{
       const response=await fetch('/api/trees/'+slug+'/inbox?slot='+parcel.slot)
@@ -514,10 +573,10 @@ function App() {
   }
 
   const stagePlaying=enhancedStage && sceneReady && !!stageMotion
-  return <div className="app" data-theme={displayDecor.theme} data-backdrop={displayDecor.backdrop} data-editor={modal==='settings'}
+  return <div className="app" data-ceremony={ceremony} data-theme={displayDecor.theme} data-backdrop={displayDecor.backdrop} data-editor={modal==='settings'}
     data-tier={giftCount>=100?3:giftCount>=50?2:giftCount>=10?1:0}
     data-anchor-count={sceneMode && sceneReady?anchorCount:layerCount}
-    style={{'--brand-accent':tree.brandColor ?? undefined,'--live-tree-scale':treeScale} as CSSProperties} data-phase={playing && !stagePlaying ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
+    style={{'--brand-accent':tree.brandColor ?? undefined,'--live-tree-scale':treeScale} as CSSProperties} data-phase={(playing || ceremony) && !stagePlaying ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
     <div className="scenery" ref={scene} aria-hidden="true">
       {backgroundPhoto && <img className="tree-own-background" src={backgroundPhoto} alt="" onError={()=>setMissingPhoto(backgroundPhoto)}/>}
       <LayeredScene theme={displayDecor.theme} backdrop={displayDecor.backdrop} garland={displayDecor.garland} gifts={sceneGifts}
@@ -525,7 +584,7 @@ function App() {
         visibleTree={!sceneMode || !sceneReady} hideBackdrop={!!backgroundPhoto} onReady={setLayerCount}/>
       {sceneMode && <SceneBoundary key={displayDecor.theme} onFailure={markSceneFailed}>
         <Suspense fallback={null}>
-          {enhancedStage ? <div className="live-wonderland" data-owner-interaction={!!tree.ownsTree && !modal && !playing && !sendingAnimation}><WonderlandStage motion={stageMotion} selection={null}
+          {enhancedStage ? <div className="live-wonderland" data-owner-interaction={!!tree.ownsTree && !modal && !animationBusy && !sendingAnimation}><WonderlandStage motion={stageMotion} selection={null}
             parcels={attachedParcels} paused={!!modal} still={reducedMotion} garland={displayDecor.garland} treeScale={treeScale}
             ready={markSceneReady} onUnavailable={markSceneFailed} onParcel={tree.ownsTree?openBranch:undefined}/></div> : <ChristmasScene treeScale={treeScale} theme={displayDecor.theme} garland={displayDecor.garland} gifts={sceneGifts} landing={landing} phase={playing ? phase : 0} sent={sent} style={playing?revealStyle:style} ready={markSceneReady} paused={!!modal && modal!=='settings'}/>}
         </Suspense>
@@ -534,9 +593,10 @@ function App() {
     <div className="scrim" aria-hidden="true"/>
     <div className="snow" aria-hidden="true">{Array.from({length:27}, (_, i) =>
       <i key={i} style={{left:((i*37.17)%100)+'%', animationDelay:(-i*.73)+'s', animationDuration:(9+(i%7))+'s'}}/>)}</div>
-    {playing && <div className="reveal-effects" aria-live="polite">
+    {(playing || ceremony) && <div className="reveal-effects" aria-live="polite">
+      {ceremony && <p className="live-ceremony-label">Lễ khai mở</p>}
       {!stagePlaying && <div className="flare"/>}
-      {!stagePlaying && phase===1 && <div className="cinematic-count" aria-label={countdownFrame + ' giây'}>{countdownFrame}</div>}
+      {(!stagePlaying || ceremony) && phase===1 && <div className="cinematic-count" aria-label={countdownFrame + ' giây'}>{countdownFrame}</div>}
       {!stagePlaying && phase===2 && <div className="spiral" aria-hidden="true">
         {Array.from({length:32},(_,i)=><i key={i} style={{'--twist':i*24+'deg','--radius':(18+i*3.7)+'px','--delay':i*.022+'s','--height':i*5+'px'} as CSSProperties}/>)}
       </div>}
@@ -544,7 +604,7 @@ function App() {
         {[0,1,2].map(group=><div key={group}>{Array.from({length:22},(_,i)=><i key={i}
           style={{'--direction':i*360/22+'deg','--distance':(55+(i*29)%110)+'px','--delay':group*.18+'s'} as CSSProperties}/>)}</div>)}
       </div>}
-      <button className="secondary" onClick={finishReveal}>Bỏ qua hiệu ứng</button>
+      <button className="secondary" onClick={ceremony?finishCeremony:finishReveal}>Bỏ qua hiệu ứng</button>
     </div>}
     <header>
       <a href="/" className="brand"><TreePine size={22} strokeWidth={1.5}/><span>WishTree</span></a>
@@ -555,11 +615,11 @@ function App() {
       </nav>}
       <div className="header-actions">
         {<button className="icon renderer-toggle" aria-label={sceneMode?'Chuyển sang cảnh lớp động':'Bật cảnh 3D'}
-          aria-pressed={sceneMode} disabled={playing || !!sendingAnimation} onClick={()=>{setSceneReady(false);setSceneMode(previous=>!previous)}}><TreePine size={18}/></button>}
-        {!visualPreview && <button className="icon" aria-label="Cây công ty" onClick={()=>setModal('campaigns')}><Building2 size={18}/></button>}
-        {!visualPreview && <button className="icon" aria-label="Cây của tôi" onClick={() => {setError('');setModal('account')}}><UserRound size={18}/></button>}
+          aria-pressed={sceneMode} disabled={animationBusy || !!sendingAnimation} onClick={()=>{setSceneReady(false);setSceneMode(previous=>!previous)}}><TreePine size={18}/></button>}
+        {!visualPreview && <button className="icon" aria-label="Cây công ty" disabled={animationBusy} onClick={()=>setModal('campaigns')}><Building2 size={18}/></button>}
+        {!visualPreview && <button className="icon" aria-label="Cây của tôi" disabled={animationBusy} onClick={() => {setError('');setModal('account')}}><UserRound size={18}/></button>}
         <button className="icon" aria-pressed={!muted} aria-label={muted?'Bật âm thanh':'Tắt âm thanh'} onClick={toggleMusic}>{muted?<VolumeX size={18}/>:<Volume2 size={18}/>}</button>
-        {!guestMode && <button className="secondary share" aria-label="Chia sẻ cây" onClick={() => void share()}><Share2 size={16}/> <span>Chia sẻ cây</span></button>}
+        {!guestMode && <button className="secondary share" aria-label="Chia sẻ cây" disabled={animationBusy} onClick={() => void share()}><Share2 size={16}/> <span>Chia sẻ cây</span></button>}
       </div>
     </header>
     <main>
@@ -580,21 +640,24 @@ function App() {
             <span className="action-caption">{visualPreview?demoGifts.length:tree.giftCount} hộp quà</span>
           </div>
           <div className="actions">
-            {!guestMode && <button className="primary" disabled={!!sendingAnimation || playing || !!treeIssue} onClick={openSend}>
+            {!guestMode && <button className="primary" disabled={!!sendingAnimation || animationBusy || !!treeIssue} onClick={openSend}>
               <Gift size={17}/> {visualPreview?'Xem thử gửi quà':'Gửi lời chúc'}
             </button>}
             {((account && tree.ownsTree) || (visualPreview && demoGifts.length>0)) && <button className="secondary"
-              disabled={!!sendingAnimation || playing} onClick={()=>void openInbox()}><Gift size={16}/> Quà của tôi</button>}
+              disabled={!!sendingAnimation || animationBusy} onClick={()=>void openInbox()}><Gift size={16}/> Quà của tôi</button>}
             {((account && tree.ownsTree) || visualPreview) && <button className="secondary"
-              disabled={!!sendingAnimation || playing} onClick={()=>setModal('settings')}>{visualPreview?'Trang trí thử':'Trang trí cây'}</button>}
+              disabled={!!sendingAnimation || animationBusy} onClick={()=>setModal('settings')}>{visualPreview?'Trang trí thử':'Trang trí cây'}</button>}
             {guestMode && !treeIssue && <button className="primary" onClick={()=>setModal('account')}>Giữ cây và quà</button>}
             {<button className="secondary"
-              disabled={!!sendingAnimation || playing || !!treeIssue || openingGift || (guestMode && seconds>0)}
-              onClick={()=>void (account && tree.ownsTree && seconds===0 && !visualPreview?openInbox():reveal(visualPreview || seconds>0))}>
+              disabled={!!sendingAnimation || animationBusy || !!treeIssue || openingGift || (guestMode && seconds>0)}
+              onClick={()=>void (account && tree.ownsTree && seconds===0 && !visualPreview?startCeremony():reveal(visualPreview || seconds>0))}>
               <Sparkles size={16}/> {visualPreview || (!guestMode && seconds>0)?'Xem thử mở quà':'Mở quà'}
             </button>}
           </div>
         </div>
+        {!visualPreview && tree.ownsTree && tree.ceremonySeen && seconds===0 && <button className="secondary"
+          disabled={animationBusy || !!sendingAnimation} onClick={()=>void startCeremony(true)}>Xem lại lễ khai mở</button>}
+        {!modal && error && <p role="alert">{error}</p>}
         {visualPreview && <p className="dock-foot">Dữ liệu xem thử lưu trên thiết bị này.</p>}
         {revocable>0 && <button className="secondary" disabled={withdrawing} onClick={()=>void revokeContacts()}>Rút đồng ý liên hệ</button>}
         {contactRevoked && <p role="status">Đã rút đồng ý liên hệ.</p>}

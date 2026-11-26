@@ -71,7 +71,7 @@ api.get('/api/trees/:slug', async c => {
       select 1 from wishtree.sessions s join wishtree.accounts a
       on a.id=s.account_id and a.password_version=s.password_version
       where a.id=t.owner_id and s.token_hash=$2 and s.expires_at>now()
-    ) as "ownsTree", t.title, t.opens_at as "opensAt", now() as now,
+    ) as "ownsTree", (t.ceremony_event_at=t.opens_at) is true as "ceremonySeen", t.title, t.opens_at as "opensAt", now() as now,
       (select count(*)::integer from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null) as "giftCount"
       from wishtree.trees t left join wishtree.accounts a on a.id=t.owner_id left join wishtree.campaigns c on c.tree_slug=t.slug where t.slug=$1 and t.kind<>'guest'`, [slug,sessionHash,c.env.LUCKY_DRAW_APPROVED==='1' && c.env.VOUCHERS_APPROVED==='1'])
   if (!result.rows[0]) return c.json({error:'not_found'}, 404)
@@ -182,6 +182,33 @@ api.post('/api/trees/:slug/gifts', async c => {
   const assigned=await c.env.DB.query<{slot:number|null}>('select scene_slot as slot from wishtree.gifts where id=$1',[id])
   const slot=assigned.rows[0]?.slot ?? null
   return c.json(returnGift ? {id,slot,returnGift,guestTree} : {id,slot},201)
+})
+
+api.post('/api/trees/:slug/ceremony',async c=>{
+  const slug=c.req.param('slug')
+  const session=await ownerSessionHash(getCookie(c,cookie))
+  if(!session || !slugPattern.test(slug))return c.json({error:'not_found'},404)
+  const data=await c.req.json().catch(()=>null)
+  if(!data || typeof data.replay!=='boolean')return c.json({error:'validation'},400)
+  const result=await c.env.DB.query<{state:'play'|'seen'|'locked'}>(
+    `with owned as (
+       select t.slug,t.opens_at,t.ceremony_event_at,
+         exists(select 1 from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null
+           and coalesce(g.opens_at,t.opens_at)<=now()) as has_ready
+       from wishtree.trees t join wishtree.active_sessions s on s.account_id=t.owner_id
+       where t.slug=$1 and s.token_hash=$2 and t.kind in ('personal','campaign')
+     ), marked as (
+       update wishtree.trees t set ceremony_event_at=t.opens_at from owned o
+       where t.slug=o.slug and t.opens_at=o.opens_at and o.has_ready and t.opens_at<=now()
+         and t.ceremony_event_at is distinct from t.opens_at
+       returning t.slug
+     )
+     select case
+       when not o.has_ready or o.opens_at>now() then 'locked'
+       when exists(select 1 from marked) or ($3::boolean and o.ceremony_event_at=o.opens_at) then 'play'
+       else 'seen'
+     end as state from owned o`,[slug,session,data.replay])
+  return result.rows[0]?c.json(result.rows[0]):c.json({error:'not_found'},404)
 })
 
 api.get('/api/trees/:slug/inbox', async c => {

@@ -470,3 +470,44 @@ test('campaign owners can download a store QR as PDF',async ({page})=>{
   await page.getByRole('button',{name:'Tải báo cáo CSV'}).click()
   expect((await exportReport).suggestedFilename()).toBe('wishtree-'+slug+'-bao-cao.csv')
 })
+
+test('the server starts a tree ceremony once and the owner can replay it',async ({page,request})=>{
+  await page.route('**/media/fir.glb',route=>route.abort())
+  const headers={Origin:origin}
+  const registered=await page.request.post('/api/account/register',{headers,data:{
+    username:'ceremony_'+crypto.randomUUID().slice(0,8),displayName:'Minh',password:'testing-tree-secret-123'
+  }})
+  expect(registered.ok()).toBeTruthy()
+  const {slug}=await registered.json()
+  const api='/api/trees/'+slug
+  const send=await request.post(api+'/gifts',{headers,data:gift()})
+  expect(send.status()).toBe(201)
+  const start=(replay=false)=>page.request.post(api+'/ceremony',{headers,data:{replay}})
+  expect(await (await start()).json()).toEqual({state:'locked'})
+  expect((await request.post(api+'/ceremony',{headers,data:{replay:false}})).status()).toBe(404)
+  expect((await page.request.post(api+'/settings',{headers,data:{
+    title:'Cây lễ khai mở',theme:'christmas',opensAt:new Date(Date.now()-1000).toISOString()
+  }})).ok()).toBeTruthy()
+  const attempts=await Promise.all([start(),start()])
+  const outcomes=await Promise.all(attempts.map(response=>response.json()))
+  expect(outcomes.map(result=>result.state).sort()).toEqual(['play','seen'])
+  expect(await (await start()).json()).toEqual({state:'seen'})
+
+  await page.goto('/cay/'+slug)
+  await page.getByRole('button',{name:'Mở quà',exact:true}).click()
+  await expect(page.getByRole('dialog',{name:'Quà trên cây của tôi'})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Quà 1/})).toBeVisible()
+  await page.getByRole('button',{name:'Đóng'}).click()
+
+  await page.clock.install()
+  const replay=page.getByRole('button',{name:'Xem lại lễ khai mở'})
+  await replay.click()
+  const skip=page.getByRole('button',{name:'Bỏ qua hiệu ứng'})
+  await expect(skip).toBeVisible()
+  await page.clock.fastForward(16100)
+  await expect(page.getByRole('dialog',{name:'Quà trên cây của tôi'})).toBeVisible()
+  await page.getByRole('button',{name:'Đóng'}).click()
+  await replay.click()
+  await skip.click()
+  await expect(page.getByRole('dialog',{name:'Quà trên cây của tôi'})).toBeVisible()
+})
