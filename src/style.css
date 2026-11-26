@@ -261,3 +261,6 @@ dialog.flow-panel[open]{animation:flow-enter .24s ease-out}
 .app:has(.live-wonderland[data-owner-interaction="true"]) > main{pointer-events:none}
 .app:has(.live-wonderland[data-owner-interaction="true"]) :is(.intro,.controls){pointer-events:auto}
 .live-wonderland[data-owner-interaction="true"]{pointer-events:auto}
+
+.tree-own-background{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.app .world-tree{scale:var(--live-tree-scale,1);transform-origin:50% 100%}

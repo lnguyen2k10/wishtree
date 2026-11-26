@@ -38,7 +38,14 @@ api.use('/api/*', async (c, next) => {
   await next()
 })
 
-api.use('/api/*', bodyLimit({maxSize:4096, onError:c => c.json({error:'body_limit'}, 413)}))
+const limitBody=(maxSize:number)=>bodyLimit({maxSize,onError:c=>c.json({error:'body_limit'},413)})
+const standardBody=limitBody(4096)
+const settingsBody=limitBody(1_205_000)
+api.use('/api/*',(c,next)=>{
+  const handler=c.req.method==='POST' && /^\/api\/trees\/[a-z0-9_-]{1,70}\/settings$/.test(c.req.path)
+    ? settingsBody : standardBody
+  return handler(c,next)
+})
 api.onError((error, c) => {
   console.error('WishTree API failure:', error.name)
   if (c.env.PUBLIC_ORIGIN?.startsWith('http://127.0.0.1:')) console.error(error.message)
@@ -56,7 +63,7 @@ api.get('/api/trees/:slug', async c => {
   if (!slugPattern.test(slug)) return c.json({error:'not_found'}, 404)
   const sessionHash = await ownerSessionHash(getCookie(c,cookie))
   const result = await c.env.DB.query(
-    `select t.kind,t.theme,t.backdrop,t.garland,t.music,a.display_name as "ownerName", c.brand_name as "brandName",c.brand_color as "brandColor",c.logo_url as "logoUrl",
+    `select t.kind,t.theme,t.backdrop,t.garland,t.music,t.tree_size as size,t.background_version as "backgroundVersion",a.display_name as "ownerName", c.brand_name as "brandName",c.brand_color as "brandColor",c.logo_url as "logoUrl",
       c.participation_terms as terms,
       case when c.reward_mode='draw' and c.vouchers_enabled and $3 then c.draw_odds end as "drawOdds", exists(
       select 1 from wishtree.sessions s join wishtree.accounts a
@@ -68,6 +75,29 @@ api.get('/api/trees/:slug', async c => {
   if (!result.rows[0]) return c.json({error:'not_found'}, 404)
   return c.json({...result.rows[0] as object, turnstileSiteKey:c.env.TURNSTILE_SITE_KEY})
 })
+
+api.get('/api/trees/:slug/background',async c=>{
+  const slug=c.req.param('slug')
+  const version=c.req.query('v')
+  if(!slugPattern.test(slug) || !version || !uuid.test(version))return c.json({error:'not_found'},404)
+  const result=await c.env.DB.query<{photo:string}>(
+    `select background_photo as photo from wishtree.trees
+     where slug=$1 and background_version=$2 and kind in ('personal','campaign')`,[slug,version])
+  const photo=result.rows[0]?.photo
+  if(!photo)return c.json({error:'not_found'},404)
+  const bytes=Uint8Array.from(atob(photo.slice(23)),character=>character.charCodeAt(0))
+  c.header('Content-Type','image/jpeg')
+  c.header('Content-Security-Policy',"default-src 'none'; sandbox")
+  return c.body(bytes)
+})
+
+function isTreePhoto(value:unknown):value is string {
+  if(typeof value!=='string' || value.length>1_200_000 ||
+     !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value) ||
+     (value.length-23)%4!==0)return false
+  const tail=atob(value.slice(-8))
+  return tail.endsWith('\xff\xd9')
+}
 
 api.post('/api/trees/:slug/gifts', async c => {
   const slug = c.req.param('slug')
@@ -280,19 +310,26 @@ api.post('/api/trees/:slug/settings',async c=>{
   const backdrop=data?.backdrop ?? 'outdoor'
   const garland=data?.garland ?? 'gold'
   const music=data?.music ?? 'gentle'
+  const size=data?.size
+  const photo=data?.photo
   if(!session || !slugPattern.test(slug)) return c.json({error:'not_found'},404)
   if(!title || title.length>60 || !Number.isFinite(opensAt) || !['christmas','tet'].includes(data.theme) || !['outdoor','lodge','studio'].includes(backdrop) ||
-     !['gold','rainbow','off'].includes(garland) || !['gentle','celebration','off'].includes(music)) {
+     !['gold','rainbow','off'].includes(garland) || !['gentle','celebration','off'].includes(music) ||
+     (size!==undefined && !['small','medium','large'].includes(size)) ||
+     (photo!==undefined && photo!==null && !isTreePhoto(photo))) {
     return c.json({error:'validation'},400)
   }
   const result=await c.env.DB.query(
     `update wishtree.trees t set title=$2,theme=$3,backdrop=$6,garland=$7,music=$8,
+       tree_size=coalesce($9,t.tree_size),
+       background_photo=case when $10 then $11 else t.background_photo end,
+       background_version=case when $10 then $12::uuid else t.background_version end,
        opens_at=case when t.opens_at<=now() or (t.kind='campaign' and exists(
          select 1 from wishtree.gifts g where g.tree_slug=t.slug
        )) then t.opens_at else $4::timestamptz end
      from wishtree.active_sessions s where s.token_hash=$5 and s.account_id=t.owner_id
-     and t.slug=$1 and t.kind in ('personal','campaign') returning t.opens_at as "opensAt"`,
-    [slug,title,data.theme,new Date(opensAt).toISOString(),session,backdrop,garland,music])
+     and t.slug=$1 and t.kind in ('personal','campaign') returning t.opens_at as "opensAt", t.tree_size as size, t.background_version as "backgroundVersion"`,
+    [slug,title,data.theme,new Date(opensAt).toISOString(),session,backdrop,garland,music,size ?? null,photo!==undefined,photo ?? null,photo?crypto.randomUUID():null])
   if(!result.rows[0])return c.json({error:'not_found'},404)
   return c.json(result.rows[0])
 })

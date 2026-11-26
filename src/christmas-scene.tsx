@@ -10,6 +10,7 @@ import { AttachedGifts, branchAnchors, type SceneGift } from './scene-slots'
 import type { Garland, Theme } from './tree-settings'
 
 type SceneProps = {
+  treeScale?:number
   phase:number;sent:number;style:number;ready:(count:number)=>void;paused:boolean
   theme:Theme;garland:Garland;gifts:SceneGift[];landing:number|null
 }
@@ -99,7 +100,7 @@ function BlossomLights({points,garland}:{points:Vector3[];garland:Garland}) {
     transparent opacity={.92} blending={AdditiveBlending} depthWrite={false}/></points>
 }
 
-function World({phase,sent,style,low,still,ready,theme,garland,gifts,landing}: SceneProps & {low:boolean;still:boolean}) {
+function World({phase,sent,style,low,still,ready,theme,garland,gifts,landing,treeScale=1}: SceneProps & {low:boolean;still:boolean}) {
   const gl=useThree(state=>state.gl)
   const textureLoader=useMemo(()=>new KTX2Loader().setTranscoderPath('/media/basis/').setWorkerLimit(1).detectSupport(gl),[gl])
   const fir = useLoader(GLTFLoader,theme==='tet'?'/media/mai.glb':'/media/fir.glb',loader=>{
@@ -215,7 +216,7 @@ function World({phase,sent,style,low,still,ready,theme,garland,gifts,landing}: S
       tree.current!.rotation.y=Math.sin(t*.23)*.095
     }
   })
-  return <group position={[viewport.width*(low?0:.036),-.02,0]}>
+  return <group position={[viewport.width*(low?0:.036),-.02,0]} scale={treeScale}>
     <group ref={tree}>
       <primitive object={model}/>
       {theme==='tet' && <BlossomLights points={anchors} garland={garland}/>}

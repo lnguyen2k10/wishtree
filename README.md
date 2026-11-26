@@ -6,6 +6,8 @@ Bản Giáng sinh tiếng Việt cho cây cộng đồng, cây cá nhân và chi
 
 Đường dẫn `/cay/<slug>` dùng cảnh Wonderland 3D cho cây Giáng sinh khi WebGL sẵn sàng. Cây thật lấy vị trí hộp quà từ API. Cảnh lớp động dự phòng giữ được thao tác gửi, chia sẻ và mở quà. Chủ cây có thể bấm hộp trực tiếp hoặc dùng kho quà. Máy chủ kiểm tra quyền và thời điểm mở trước khi cung cấp lời chúc. Đường dẫn `/wonderland` là bản duyệt mỹ thuật, dùng dữ liệu trên trình duyệt.
 
+Cây cá nhân và cây công ty lưu kích cỡ và ảnh nền trong PostgreSQL. Chủ cây có thể xem thử rồi bấm **Lưu cây** để công bố ảnh cho người mở liên kết. Ảnh được chuyển sang JPEG ở trình duyệt và tải riêng khi xem cây. Gỡ hoặc thay ảnh làm đường dẫn ảnh cũ hết hiệu lực trên máy chủ. Áp dụng migration `tree_size_and_background` trước khi chạy bản Worker này.
+
 ## Chạy trên máy
 
 Yêu cầu Node.js 24 và npm. Mở hai terminal tại thư mục dự án.

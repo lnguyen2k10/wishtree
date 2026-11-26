@@ -337,3 +337,62 @@ test('a guest sends to a real personal tree and the owner opens the same gift af
   await page.getByRole('button',{name:'Quà của tôi'}).click()
   await expect(page.getByRole('button',{name:/Quà 1 · Xanh thông · Đã mở/})).toBeVisible()
 })
+
+test('owners publish and remove a tree background visible in a separate browser',async ({page,browser,request})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  const headers={Origin:origin}
+  const registration=await page.request.post('/api/account/register',{headers,data:{
+    username:'photo_'+crypto.randomUUID().slice(0,8),displayName:'Minh',password:'testing-tree-secret-123'
+  }})
+  expect(registration.status()).toBe(200)
+  const {slug}=await registration.json()
+  const api='/api/trees/'+slug
+  const metadata=await (await request.get(api)).json()
+  expect(metadata).toMatchObject({size:'medium',backgroundVersion:null})
+  await page.goto('/cay/'+slug+'?trangtri=1')
+  await page.getByRole('button',{name:'Lớn',exact:true}).click()
+  const jpeg=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=16
+    canvas.height=16
+    const context=canvas.getContext('2d')!
+    context.fillStyle='#c9a075'
+    context.fillRect(0,0,16,16)
+    return canvas.toDataURL('image/jpeg')
+  })
+  const settings={title:metadata.title,theme:metadata.theme,opensAt:metadata.opensAt}
+  expect((await request.post(api+'/settings',{headers,data:{...settings,size:'small',photo:jpeg}})).status()).toBe(404)
+  expect((await page.request.post(api+'/settings',{headers,data:{...settings,photo:'data:image/jpeg;base64,aGVsbG8='}})).status()).toBe(400)
+  await page.getByLabel('Ảnh nền riêng').setInputFiles({name:'house.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpeg.split(',')[1],'base64')})
+  await expect(page.locator('.tree-own-background')).toHaveAttribute('src',/^data:image\/jpeg/)
+  const saved=page.waitForResponse(response=>response.url().endsWith(api+'/settings') && response.request().method()==='POST')
+  await page.getByRole('button',{name:'Lưu cây',exact:true}).click()
+  expect((await saved).status()).toBe(200)
+  const design=await (await request.get(api)).json()
+  expect(design).toMatchObject({size:'large',backgroundVersion:expect.any(String)})
+  expect(JSON.stringify(design)).not.toContain('base64')
+  const photoUrl=api+'/background?v='+design.backgroundVersion
+  const image=await request.get(photoUrl)
+  expect(image.status()).toBe(200)
+  expect(image.headers()['content-type']).toBe('image/jpeg')
+  expect(image.headers()['cache-control']).toBe('no-store')
+  expect((await image.body()).subarray(0,3)).toEqual(Buffer.from([255,216,255]))
+
+  const guest=await browser.newContext({reducedMotion:'reduce'})
+  try{
+    const visitor=await guest.newPage()
+    await visitor.goto(origin+'/cay/'+slug)
+    await expect(visitor.locator('.tree-own-background')).toHaveAttribute('src',photoUrl)
+    await expect(visitor.locator('.app')).toHaveCSS('--live-tree-scale','1.08')
+    await expect(visitor.getByRole('button',{name:'Trang trí cây'})).toHaveCount(0)
+  }finally{await guest.close()}
+
+  // Clients using the previous settings payload preserve the existing image and size.
+  expect((await page.request.post(api+'/settings',{headers,data:settings})).status()).toBe(200)
+  expect((await (await request.get(api)).json()).backgroundVersion).toBe(design.backgroundVersion)
+  await page.reload()
+  await page.getByRole('button',{name:'Gỡ ảnh nền'}).click()
+  await page.getByRole('button',{name:'Lưu cây',exact:true}).click()
+  await expect(page.locator('.tree-own-background')).toHaveCount(0)
+  await expect.poll(async()=> (await request.get(photoUrl)).status()).toBe(404)
+})

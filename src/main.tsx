@@ -8,7 +8,8 @@ import './style.css'
 import { AccountForm, type Account } from './account'
 import { Campaigns, claimReturns, pendingReturns, rememberReturn } from './campaign'
 import { Turnstile } from './turnstile'
-import { TreeSettings, type Decoration, type Backdrop, type Garland, type Music, type Theme } from './tree-settings'
+import { treeSizes, type TreeSize } from './tree-media'
+import { TreeSettings, treeBackgroundUrl, type Decoration, type Backdrop, type Garland, type Music, type Theme } from './tree-settings'
 import { startTreeMusic } from './tree-music'
 import { downloadKeepsake } from './keepsake'
 import type { SceneGift } from './scene-slots'
@@ -48,7 +49,7 @@ type Tree = {
   title:string; opensAt:string; now:string; giftCount:number; theme:Theme; ownsTree?:boolean; kind?:string
   turnstileSiteKey?:string; ownerName?:string|null; brandName?:string|null; brandColor?:string|null
   logoUrl?:string|null; terms?:string|null; drawOdds?:number|null; sceneGifts?:SceneGift[]
-  backdrop:Backdrop; garland:Garland; music:Music
+  backdrop:Backdrop; garland:Garland; music:Music; size?:TreeSize; photo?:string|null; backgroundVersion?:string|null
 }
 type InboxGift={id:string;style:number;opensAt:string;openedAt:string|null}
 type Voucher={label:string;code:string;redeemed:boolean;mode:'fixed'|'draw'}
@@ -71,7 +72,9 @@ function initialTree():Tree {
        ['gold','rainbow','off'].includes(saved.garland) && ['gentle','celebration','off'].includes(saved.music) &&
        Number.isFinite(Date.parse(saved.opensAt))){
       return {...fallback,title:saved.title,opensAt:saved.opensAt,theme:saved.theme,
-        backdrop:saved.backdrop,garland:saved.garland,music:saved.music}
+        backdrop:saved.backdrop,garland:saved.garland,music:saved.music,
+        size:Object.hasOwn(treeSizes,saved.size)?saved.size:undefined,
+        photo:typeof saved.photo==='string' && saved.photo.startsWith('data:image/jpeg;base64,')?saved.photo:undefined}
     }
   }catch{}
   return fallback
@@ -134,6 +137,9 @@ function App() {
   const [sent,setSent] = useState(0)
   const [sendingAnimation,setSendingAnimation] = useState<'demo'|'live'|null>(null)
   const displayDecor=draftDecor ?? tree
+  const [missingPhoto,setMissingPhoto]=useState<string>()
+  const backgroundPhoto=displayDecor.photo===missingPhoto?null:displayDecor.photo
+  const treeScale=treeSizes[displayDecor.size ?? 'medium']?.scale ?? 1
   const enhancedStage=sceneMode && !visualPreview && displayDecor.theme==='christmas'
   const attachedParcels=useMemo(()=>sceneGifts.map(({s,v})=>({id:String(s),slot:s,skin:v})),[sceneGifts])
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -161,7 +167,7 @@ function App() {
       guestMode ? {signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guestKey:guest?.guestKey})} : {signal})
     if (!response.ok) throw new Error(response.status===404 ? 'Không tìm thấy cây điều ước trên trình duyệt này.' : 'Chưa kết nối được cây điều ước.')
     const result:Tree=await response.json()
-    setTree({...fallback,...result,...(guestMode?{giftCount:1}:null)})
+    setTree({...fallback,...result,photo:treeBackgroundUrl(slug,result.backgroundVersion),...(guestMode?{giftCount:1}:null)})
     setOffset(Date.parse(result.now)-Date.now())
     setTreeIssue('')
     if(guestMode) setSceneGifts(result.sceneGifts ?? [])
@@ -500,16 +506,17 @@ function App() {
   return <div className="app" data-theme={displayDecor.theme} data-backdrop={displayDecor.backdrop} data-editor={modal==='settings'}
     data-tier={giftCount>=100?3:giftCount>=50?2:giftCount>=10?1:0}
     data-anchor-count={sceneMode && sceneReady?anchorCount:layerCount}
-    style={tree.brandColor ? {'--brand-accent':tree.brandColor} as CSSProperties : undefined} data-phase={playing && !stagePlaying ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
+    style={{'--brand-accent':tree.brandColor ?? undefined,'--live-tree-scale':treeScale} as CSSProperties} data-phase={playing && !stagePlaying ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
     <div className="scenery" ref={scene} aria-hidden="true">
+      {backgroundPhoto && <img className="tree-own-background" src={backgroundPhoto} alt="" onError={()=>setMissingPhoto(backgroundPhoto)}/>}
       <LayeredScene theme={displayDecor.theme} backdrop={displayDecor.backdrop} garland={displayDecor.garland} gifts={sceneGifts}
         landing={landing} style={playing?revealStyle:style} phase={playing?phase:0}
-        visibleTree={!sceneMode || !sceneReady} onReady={setLayerCount}/>
+        visibleTree={!sceneMode || !sceneReady} hideBackdrop={!!backgroundPhoto} onReady={setLayerCount}/>
       {sceneMode && <SceneBoundary key={displayDecor.theme} onFailure={markSceneFailed}>
         <Suspense fallback={null}>
           {enhancedStage ? <div className="live-wonderland" data-owner-interaction={!!tree.ownsTree && !modal && !playing && !sendingAnimation}><WonderlandStage motion={stageMotion} selection={null}
-            parcels={attachedParcels} paused={!!modal} still={reducedMotion} garland={displayDecor.garland}
-            ready={markSceneReady} onUnavailable={markSceneFailed} onParcel={tree.ownsTree?openBranch:undefined}/></div> : <ChristmasScene theme={displayDecor.theme} garland={displayDecor.garland} gifts={sceneGifts} landing={landing} phase={playing ? phase : 0} sent={sent} style={playing?revealStyle:style} ready={markSceneReady} paused={!!modal && modal!=='settings'}/>}
+            parcels={attachedParcels} paused={!!modal} still={reducedMotion} garland={displayDecor.garland} treeScale={treeScale}
+            ready={markSceneReady} onUnavailable={markSceneFailed} onParcel={tree.ownsTree?openBranch:undefined}/></div> : <ChristmasScene treeScale={treeScale} theme={displayDecor.theme} garland={displayDecor.garland} gifts={sceneGifts} landing={landing} phase={playing ? phase : 0} sent={sent} style={playing?revealStyle:style} ready={markSceneReady} paused={!!modal && modal!=='settings'}/>}
         </Suspense>
       </SceneBoundary>}
     </div>
@@ -593,7 +600,7 @@ function App() {
         {muted?<VolumeX size={15}/>:<Volume2 size={15}/>} {muted?'Nghe thử nhạc nền':'Tắt nghe thử'}
       </button>
       <TreeSettings slug={slug} title={tree.title} theme={tree.theme} opensAt={tree.opensAt} locked={seconds===0 || (tree.kind==='campaign' && giftCount>0)}
-        backdrop={tree.backdrop} garland={tree.garland} music={tree.music} preview={visualPreview} onPreview={next=>{
+        backdrop={tree.backdrop} garland={tree.garland} music={tree.music} size={tree.size} photo={tree.photo} preview={visualPreview} onPreview={next=>{
           if(sceneMode && next.theme!==displayDecor.theme)setSceneReady(false)
           setDraftDecor(next)
           if(!muted){musicStop.current?.();try{musicStop.current=startTreeMusic(next.theme,next.music)}catch{}}
