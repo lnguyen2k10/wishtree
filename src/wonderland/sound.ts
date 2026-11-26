@@ -4,7 +4,7 @@ export function playCues(audio:AudioContext,kind:Motion['kind'],volume:number,of
   const cue=audio.createGain()
   cue.gain.value=volume
   cue.connect(audio.destination)
-  const cues=kind==='ceremony' ? [[0,176],[3,349],[5,523],[6,659],[9,880],[9.18,659],[10.4,1046],[11,523],[13,880],[15,659]]
+  const cues=kind==='ceremony' ? [[0,176],[1,196],[2,262],[3,349],[5,523],[6,659],[9,880],[9.18,659],[10.4,1046],[11,523],[13,880],[15,659]]
     :kind==='open' ? [[0,262],[1.2,387],[2.5,784],[2.58,1046],[2.72,1318],[4,659],[4.16,880]]
     :[[0,394],[.6,523],[1.05,659],[1.8,1046]]
   for(const [time,frequency] of cues){

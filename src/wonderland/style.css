@@ -70,3 +70,20 @@
 .wl[data-panel] .wl-world{bottom:calc(var(--sheet-limit) + 35px)}
 .wl[data-panel] .wl-sheet{max-height:var(--sheet-limit);overscroll-behavior:contain}
 }
+.wl-ceremony-count{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font:400 clamp(64px,13vmin,130px)/1 Georgia,serif;color:#ffe2aa;text-shadow:0 0 25px #ffc5647d,0 2px 24px #051020}
+.wl[data-motion="ceremony"] .wl-shade{animation:wl-ceremony-light 16s both}
+@keyframes wl-ceremony-light{0%,100%{background-color:transparent}18%,35%{background-color:#08132180}45%,82%{background-color:transparent}}
+.wl-samples summary{cursor:pointer;color:var(--gold);padding:6px 0}
+.wl-samples button{margin-top:6px;text-align:left}
+.wl[data-custom-backdrop="true"]{background-image:none}
+.wl-sheet select{font:inherit;color:#fff0d9;border:1px solid #e1b87965;background:#112233;border-radius:9px;padding:9px 10px;width:100%}
+.wl-qr{display:block;margin:0 auto 14px;border-radius:8px}
+.wl-sheet .wl-qr~button{margin-top:12px}
+.wl-sheet input:read-only{cursor:text}
+.wl [data-wrap="3"]{filter:hue-rotate(216deg) saturate(.65)}
+.wl [data-wrap="4"]{filter:saturate(.25) brightness(1.6)}
+.wl [data-wrap="5"]{filter:hue-rotate(326deg) brightness(1.18)}
+@media(max-width:749px){
+  .wl[data-entered="true"]:not([data-panel]):not([data-motion]) .wl-world{bottom:148px}
+}
+.wl .world-tree[data-season]{top:8%;left:50%;height:82%;max-width:92%}

@@ -1,22 +1,49 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import { ArrowLeft, Gift, Sparkles, Volume2, VolumeX, X } from 'lucide-react'
 import { durations, loadLedger, skins, writeLedger, type Ledger, type Motion, type Parcel } from './contract'
+import QRCode from 'qrcode'
+import { LayeredScene } from '../layered-scene'
+import { backdrops, garlands, seasons, tracks } from '../scene-catalog'
+import { startTreeMusic } from '../tree-music'
+import { designLink, readDecoration, saveDecoration, type ReviewDecoration } from './decoration'
 import { playCues } from './sound'
 import './style.css'
 
 const Stage=lazy(()=>import('./stage'))
-type Panel='pick'|'compose'|'sent'|'inventory'|'result'|null
+type Panel='pick'|'compose'|'sent'|'inventory'|'result'|'settings'|'share'|null
 class StageBoundary extends Component<{children:ReactNode; fallback:()=>void},{failed:boolean}>{
   state={failed:false}
   static getDerivedStateFromError(){return {failed:true}}
   componentDidCatch(){this.props.fallback()}
   render(){return this.state.failed ? null : this.props.children}
 }
+const sampleWishes=[
+  'Chúc bạn một mùa Giáng sinh an lành và ấm áp!',
+  'Mong những điều bạn đang ấp ủ sẽ sớm thành hiện thực.',
+]
+
+function CeremonyCountdown({started}:{started:number}){
+  const [seconds,setSeconds]=useState(3)
+  useEffect(()=>{
+    const update=()=>setSeconds(Math.max(0,3-Math.floor((performance.now()-started)/1000)))
+    update()
+    const timers=[1,2,3].map(second=>window.setTimeout(update,Math.max(0,started+second*1000-performance.now())))
+    return ()=>timers.forEach(clearTimeout)
+  },[started])
+  return seconds>0?<span className="wl-ceremony-count" aria-hidden="true">{seconds}</span>:null
+}
+
 const motionLabels={intro:'Bước vào Wonderland',send:'Điều ước đang bay lên cây',ceremony:'Lễ khai mở',open:'Điều kỳ diệu trong hộp quà'}
 
 export default function Wonderland(){
-  const [entered,setEntered]=useState(false)
+  const [entered,setEntered]=useState(()=>new URLSearchParams(location.search).has('design'))
+  const [decor,setDecor]=useState(readDecoration)
+  const [draft,setDraft]=useState<ReviewDecoration|null>(null)
+  const [qr,setQr]=useState('')
+  const [copied,setCopied]=useState(false)
+  const currentDecor=draft ?? decor
+  const shareUrl=useMemo(()=>designLink(decor),[decor])
   const [panel,setPanel]=useState<Panel>(null)
   const [ledger,setLedger]=useState(loadLedger)
   const [motion,setMotion]=useState<Motion|null>(null)
@@ -26,13 +53,16 @@ export default function Wonderland(){
   const [anonymous,setAnonymous]=useState(false)
   const [error,setError]=useState('')
   const [parcel,setParcel]=useState<Parcel>()
-  const [ready,setReady]=useState(false)
   const [muted,setMuted]=useState(true)
   const [still,setStill]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [renderStage,setRenderStage]=useState(true)
-  const showFallback=useCallback(()=>{setReady(false);setRenderStage(false)},[])
+  const showFallback=useCallback(()=>{setChristmasReady(false);setRenderStage(false)},[])
+  const [christmasReady,setChristmasReady]=useState(false)
+  const ready=currentDecor.theme==='christmas' && christmasReady
+  const musicStop=useRef<(()=>void)|undefined>(undefined)
   const audio=useRef<AudioContext|null>(null)
   const sheet=useRef<HTMLDivElement>(null)
+  const wishField=useRef<HTMLTextAreaElement>(null)
   useEffect(()=>{
     const media=matchMedia('(prefers-reduced-motion: reduce)')
     const listener=()=>setStill(media.matches)
@@ -40,7 +70,18 @@ export default function Wonderland(){
     return ()=>media.removeEventListener('change',listener)
   },[])
   useEffect(()=>{if(panel)sheet.current?.focus()},[panel])
-  useEffect(()=>()=>{void audio.current?.close()},[])
+  useEffect(()=>()=>{void audio.current?.close();musicStop.current?.()},[])
+  useEffect(()=>{
+    if(muted)return
+    try{musicStop.current=startTreeMusic(currentDecor.theme,currentDecor.music)}catch{}
+    return ()=>{musicStop.current?.();musicStop.current=undefined}
+  },[muted,currentDecor.theme,currentDecor.music])
+  useEffect(()=>{
+    if(panel!=='share')return
+    let cancelled=false
+    void QRCode.toDataURL(shareUrl,{width:220,margin:2}).then(data=>{if(!cancelled)setQr(data)}).catch(()=>{})
+    return ()=>{cancelled=true}
+  },[panel,shareUrl])
   useEffect(()=>{
     if(!motion || muted || !audio.current)return
     const cue=playCues(audio.current,motion.kind,.44,(performance.now()-motion.at)/1000)
@@ -60,9 +101,10 @@ export default function Wonderland(){
   }
   useEffect(()=>{
     if(!motion)return
+    if(still){finish(motion);return}
     const timer=window.setTimeout(()=>finish(motion),Math.max(0,motion.at+motion.length*1000-performance.now()))
     return ()=>clearTimeout(timer)
-  },[motion])
+  },[motion,still])
   function start(kind:Motion['kind'],item?:Parcel){
     const current={kind,at:performance.now(),length:durations[kind],parcel:item}
     setPanel(null)
@@ -103,13 +145,38 @@ export default function Wonderland(){
     if(!save({...latest,parcels:latest.parcels.map(gift=>gift.id===opened.id?opened:gift)}))return
     setParcel(opened);start('open',opened)
   }
-  const changePanel=(next:Panel)=>{setError('');setPanel(next)}
+  const changePanel=(next:Panel)=>{
+    setError('')
+    setDraft(next==='settings'?{...decor}:null)
+    if(next==='share'){setCopied(false);setQr('')}
+    setPanel(next)
+  }
+  function updateDraft(key:keyof ReviewDecoration,value:string){
+    setDraft(previous=>previous?{...previous,[key]:value}:previous)
+  }
+  function commitDecoration(event:FormEvent){
+    event.preventDefault()
+    const title=draft?.title.trim()
+    if(!draft || !title)return
+    try{
+      const next={...draft,title}
+      saveDecoration(next)
+      setDecor(next)
+      changePanel(null)
+    }catch{setError('Chưa lưu được trang trí trên thiết bị này.')}
+  }
+  const sceneGifts=useMemo(()=>ledger.parcels.map(item=>({s:item.slot,v:item.skin})),[ledger.parcels])
+  const layered=currentDecor.theme==='tet' || currentDecor.backdrop!=='outdoor'
+  useEffect(()=>{if(currentDecor.theme==='tet')setChristmasReady(false)},[currentDecor.theme])
   const visibleSkin=panel==='pick'||panel==='compose'?selected:null
-  return <main className="wl" data-panel={panel ?? undefined} data-rendered={ready} data-motion={motion?.kind} data-entered={entered}>
+  return <main className="wl" data-custom-backdrop={layered} data-panel={panel ?? undefined} data-rendered={ready} data-motion={motion?.kind} data-entered={entered}>
     <div className="wl-world">
-      {entered && renderStage && <StageBoundary fallback={showFallback}><Suspense fallback={null}>
-        <Stage motion={motion} selection={visibleSkin} parcels={ledger.parcels} paused={!!panel} still={still}
-          ready={()=>setReady(true)} onParcel={item=>{const selected=ledger.parcels.find(parcel=>parcel.id===item.id);if(selected)open(selected)}} onUnavailable={showFallback}/>
+      {entered && layered && <LayeredScene theme={currentDecor.theme} backdrop={currentDecor.backdrop} garland={currentDecor.garland}
+        gifts={sceneGifts} landing={motion?.kind==='send'?motion.parcel?.slot ?? null:null} style={motion?.parcel?.skin ?? selected}
+        phase={motion?.kind==='open'?5:0} visibleTree={!ready} onReady={()=>{}}/>}
+      {entered && currentDecor.theme==='christmas' && renderStage && <StageBoundary fallback={showFallback}><Suspense fallback={null}>
+        <Stage motion={motion} selection={visibleSkin} parcels={ledger.parcels} paused={!!panel} still={still} garland={currentDecor.garland}
+          ready={()=>setChristmasReady(true)} onParcel={item=>{const selected=ledger.parcels.find(parcel=>parcel.id===item.id);if(selected)open(selected)}} onUnavailable={showFallback}/>
       </Suspense></StageBoundary>}
     </div>
     <div className="wl-shade" aria-hidden="true"/>
@@ -122,27 +189,54 @@ export default function Wonderland(){
       <button className="wl-primary" onClick={()=>{setEntered(true);start('intro')}}>Bước vào Wonderland</button>
     </section>}
     {entered && !motion && !panel && <section className="wl-dock" aria-label="Wonderland">
-      <h1>Wonderland</h1>
-      <p>Cây Giáng Sinh của WishTree</p>
+      <h1>{decor.title}</h1>
+      <p>{decor.theme==='tet'?'Cây mai đón Tết':'Cây Giáng sinh'}</p>
       <div className="wl-actions">
         <button className="wl-primary" onClick={()=>changePanel('pick')}><Gift size={18}/> Gửi một điều ước</button>
         <button className="wl-secondary" onClick={()=>changePanel('inventory')}>Kho quà <span>{ledger.parcels.length}</span></button>
+        <button className="wl-secondary" onClick={()=>changePanel('settings')}>Trang trí cây</button>
+        <button className="wl-secondary" onClick={()=>changePanel('share')}>Chia sẻ cây</button>
       </div>
       {error && <p role="alert">{error}</p>}
     </section>}
     {motion && <section className="wl-film" aria-label={motionLabels[motion.kind]}>
       <p role="status">{motionLabels[motion.kind]}</p>
+      {motion.kind==='ceremony' && <CeremonyCountdown started={motion.at}/>}
       {!ready && motion.kind==='open' && <div aria-hidden="true" className="wl-envelope">✦</div>}
       {!ready && (motion.kind==='send'||motion.kind==='open') && <div aria-hidden="true" className="wl-fallback-gift"/>}
       {!ready && motion.kind==='ceremony' && <div aria-hidden="true" className="wl-fallback-sparks"/>}
       <button className="wl-secondary" onClick={()=>finish(motion)}>Bỏ qua</button>
     </section>}
-    {panel && <div className="wl-sheet" role="dialog" aria-label={{pick:'Chọn hộp quà',compose:'Viết lời chúc',sent:'Đã gửi quà',inventory:'Kho quà',result:'Lời chúc trong hộp'}[panel]} tabIndex={-1} ref={sheet}
+    {panel && <div className="wl-sheet" role="dialog" aria-label={{pick:'Chọn hộp quà',compose:'Viết lời chúc',sent:'Đã gửi quà',inventory:'Kho quà',result:'Lời chúc trong hộp',settings:'Trang trí cây',share:'Chia sẻ cây'}[panel]} tabIndex={-1} ref={sheet}
       onKeyDown={event=>{if(event.key==='Escape')changePanel(null)}}>
       <div className="wl-sheet-title">
-        <h2>{{pick:'Chọn hộp quà',compose:'Viết lời chúc',sent:'Quà đã lên cây',inventory:'Kho quà',result:'Lời chúc trong hộp'}[panel]}</h2>
+        <h2>{{pick:'Chọn hộp quà',compose:'Viết lời chúc',sent:'Quà đã lên cây',inventory:'Kho quà',result:'Lời chúc trong hộp',settings:'Trang trí cây',share:'Chia sẻ cây'}[panel]}</h2>
         <button className="wl-icon" aria-label="Đóng" onClick={()=>changePanel(null)}><X size={19}/></button>
       </div>
+      {panel==='settings' && draft && <form onSubmit={commitDecoration}>
+        <label>Tên cây<input required maxLength={60} value={draft.title} onChange={event=>updateDraft('title',event.target.value)}/></label>
+        <label>Loại cây<select value={draft.theme} onChange={event=>updateDraft('theme',event.target.value)}>
+          {Object.entries(seasons).map(([id,item])=><option key={id} value={id}>{id==='tet'?'Cây mai đón Tết':item.name}</option>)}
+        </select></label>
+        <label>Bối cảnh<select value={draft.backdrop} onChange={event=>updateDraft('backdrop',event.target.value)}>
+          {Object.entries(backdrops).map(([id,item])=><option key={id} value={id}>{item.name}</option>)}
+        </select></label>
+        <label>Dây đèn<select value={draft.garland} onChange={event=>updateDraft('garland',event.target.value)}>
+          {Object.entries(garlands).map(([id,item])=><option key={id} value={id}>{item.name}</option>)}
+        </select></label>
+        <label>Nhạc nền<select value={draft.music} onChange={event=>updateDraft('music',event.target.value)}>
+          {Object.entries(tracks).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+        </select></label>
+        <button className="wl-primary" type="submit">Lưu cây</button>
+      </form>}
+      {panel==='share' && <>
+        <p>Link chia sẻ tên cây và trang trí. Quà thử vẫn nằm trên thiết bị này.</p>
+        {qr && <img className="wl-qr" src={qr} width={158} height={158} alt="Mã QR chia sẻ thiết kế cây"/>}
+        <label>Liên kết<input readOnly value={shareUrl} onFocus={event=>event.target.select()}/></label>
+        <button className="wl-primary" onClick={async()=>{
+          try{await navigator.clipboard.writeText(shareUrl);setCopied(true)}catch{setError('Hãy chọn và sao chép liên kết ở ô phía trên.')}
+        }}>{copied?'Đã sao chép':'Sao chép liên kết'}</button>
+      </>}
       {panel==='pick' && <>
         {!ready && <img className="wl-pick-fallback" alt="" src="/media/layer-gift.webp" style={{filter:'hue-rotate('+[0,42,126,216,32,326][selected]+'deg)'}}/>}
         <div className="wl-skins">{skins.map((skin,index)=><button key={skin.name} className="wl-skin" aria-pressed={selected===index} onClick={()=>setSelected(index)}>
@@ -154,7 +248,10 @@ export default function Wonderland(){
       {panel==='compose' && <form onSubmit={send}>
         <label>Tên người gửi<input maxLength={60} value={sender} disabled={anonymous} onChange={event=>setSender(event.target.value)} placeholder="Một người bạn"/></label>
         <label className="wl-check"><input type="checkbox" checked={anonymous} onChange={event=>setAnonymous(event.target.checked)}/> Gửi ẩn danh</label>
-        <label>Lời chúc<textarea required maxLength={500} rows={3} value={wish} onChange={event=>setWish(event.target.value)}/></label>
+        <label>Lời chúc<textarea ref={wishField} required maxLength={500} rows={3} value={wish} onChange={event=>setWish(event.target.value)}/></label>
+        {!wish.trim() && <details className="wl-samples"><summary>Gợi ý lời chúc</summary>
+          {sampleWishes.map(sample=><button key={sample} type="button" className="wl-secondary" onClick={()=>{setWish(sample);setError('');wishField.current?.focus()}}>{sample}</button>)}
+        </details>}
         <div className="wl-actions"><button type="button" className="wl-secondary" onClick={()=>changePanel('pick')}><ArrowLeft size={15}/> Đổi hộp</button>
           <button className="wl-primary" type="submit">Gửi quà lên cây</button></div>
       </form>}

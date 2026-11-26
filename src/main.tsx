@@ -534,7 +534,7 @@ function App() {
       <div className="header-actions">
         {<button className="icon renderer-toggle" aria-label={sceneMode?'Chuyển sang cảnh lớp động':'Bật cảnh 3D'}
           aria-pressed={sceneMode} disabled={playing || !!sendingAnimation} onClick={()=>{setSceneReady(false);setSceneMode(previous=>!previous)}}><TreePine size={18}/></button>}
-        {!visualPreview && account && <button className="icon" aria-label="Quản lý chiến dịch" onClick={()=>setModal('campaigns')}><Building2 size={18}/></button>}
+        {!visualPreview && <button className="icon" aria-label="Cây công ty" onClick={()=>setModal('campaigns')}><Building2 size={18}/></button>}
         {!visualPreview && <button className="icon" aria-label="Cây của tôi" onClick={() => {setError('');setModal('account')}}><UserRound size={18}/></button>}
         <button className="icon" aria-pressed={!muted} aria-label={muted?'Bật âm thanh':'Tắt âm thanh'} onClick={toggleMusic}>{muted?<VolumeX size={18}/>:<Volume2 size={18}/>}</button>
         {!guestMode && <button className="secondary share" aria-label="Chia sẻ cây" onClick={() => void share()}><Share2 size={16}/> <span>Chia sẻ cây</span></button>}
@@ -600,7 +600,12 @@ function App() {
           setModal(null)
         }}/>
     </aside>}
-    {modal === 'campaigns'  && <Dialog flow title="Chiến dịch thương hiệu" close={() => setModal(null)}><Campaigns/></Dialog>}
+    {modal === 'campaigns'  && <Dialog flow title="Cây công ty" close={() => setModal(null)}>
+      {account?<Campaigns/>:<>
+        <p>Tạo cây thương hiệu để nhận lời chúc và quản lý quà đáp lễ theo chiến dịch.</p>
+        <button className="primary" onClick={()=>{setError('');setModal('account')}}>Đăng nhập hoặc tạo tài khoản</button>
+      </>}
+    </Dialog>}
     {modal === 'account' && <Dialog title="Cây của tôi" close={() => setModal(null)}>
       <AccountForm account={account} onLogout={()=>{setAccount(null);setModal(null)}}/>
       {account && <p><button className="secondary" onClick={()=>setModal('campaigns')}>Chiến dịch thương hiệu</button></p>}

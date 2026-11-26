@@ -254,6 +254,7 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
   const actor=useRef<Group>(null)
   const trunk=useRef<Group>(null)
   const keyLight=useRef<PointLight>(null)
+  const starLight=useRef<PointLight>(null)
   const target=useMemo(()=>new Vector3(0,2.55,0),[])
   useFrame(({clock,camera})=>{
     if(!readyEffect.current){readyEffect.current=true;ready(anchors.length)}
@@ -261,16 +262,20 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
     const kind=motion?.kind
     const gift=motion?.parcel
     const intro=kind==='intro' && !still?1-smoothstep(t,0,2.5):0
-    const celebration=kind==='ceremony'?Math.sin(Math.PI*smoothstep(t,0,16)):0
+    const ceremony=kind==='ceremony'
+    const celebration=ceremony?smoothstep(t,0,3)*(1-smoothstep(t,13.5,16)):0
+    const darken=ceremony?smoothstep(t,0,2.5)*(1-smoothstep(t,5.75,7.25)):0
+    const starFlare=ceremony?smoothstep(t,5.7,6.4)*(1-smoothstep(t,8.4,9.25)):0
     const open=kind==='open'
     const z=low?10.5:9.7
     camera.position.set(still?0:Math.sin(clock.elapsedTime*.22)*.16+celebration*.45,2.58,z+intro*1.15+celebration*.65)
     camera.lookAt(target)
     if(trunk.current)trunk.current.rotation.y=still ? 0 : Math.sin(clock.elapsedTime*.37)*.049
+    if(starLight.current)starLight.current.intensity=starFlare*34
     if(keyLight.current){
       const flare=open ? smoothstep(t,1.6,2.6)*(1-smoothstep(t,3.2,5.4)) : 0
       keyLight.current.position.set(.3,flare ? 2.45 : 2.6,flare ? 5 : 2.9)
-      keyLight.current.intensity=20+(kind==='ceremony' && t>=6?48*celebration:0)+flare*42
+      keyLight.current.intensity=20-darken*16+starFlare*32+flare*42
     }
     const moving=actor.current
     if(!moving)return
@@ -305,6 +310,7 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
       <Gift skin={activeSkin} opening={motion?.kind==='open'?motion.at:0}/>
       {motion?.kind==='open' && <Envelope started={motion.at}/>}
     </group>}
+    <pointLight ref={starLight} position={[0,4.9,.6]} color="#ffd28d" intensity={0} distance={5}/>
     <pointLight ref={keyLight} position={[.3,2.6,2.9]} color="#ffbb67" distance={10}/>
     <Atmosphere motion={motion} low={low} still={still} actor={actor}/>
   </group>
@@ -317,7 +323,7 @@ export default function WonderlandStage(props:Props){
     document.addEventListener('visibilitychange',update)
     return ()=>document.removeEventListener('visibilitychange',update)
   },[])
-  return <Canvas frameloop={visible && !props.still && !props.paused?'always':'demand'} aria-hidden="true" camera={{position:[0,2.58,10.5],fov:35}}
+  return <Canvas frameloop={visible && !props.still && (!props.paused || props.selection!==null)?'always':'demand'} aria-hidden="true" camera={{position:[0,2.58,10.5],fov:35}}
     dpr={[1,1.25]} gl={{alpha:true,antialias:false,powerPreference:'default'}}>
     <hemisphereLight color="#d2e5ff" groundColor="#553027" intensity={1.4}/>
     <directionalLight position={[3,6,4]} color="#ffe1a3" intensity={2.15}/>
