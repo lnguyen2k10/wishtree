@@ -8,18 +8,18 @@ function Model({reducedMotion}:{reducedMotion:boolean}) {
   const gift = useMemo(()=>source.scene.clone(true),[source])
   const group = useRef<Group>(null)
   const lid = gift.getObjectByName('GiftLid')
-  const elapsed = useRef(0)
+  const start = useRef<number | null>(null)
   const lidHeight = useMemo(()=>lid?.position.y ?? 0,[lid])
   useFrame((frame,delta)=>{
     if (reducedMotion || !lid || !group.current) return
-    elapsed.current += Math.min(delta,.05)
-    const progress = MathUtils.smoothstep(elapsed.current,.25,1.75)
-    lid.position.y = lidHeight + progress*.68
+    start.current ??= frame.clock.elapsedTime
+    const progress = MathUtils.smoothstep(frame.clock.elapsedTime-start.current,.2,1.35)
+    lid.position.y = lidHeight + progress*.78
     lid.rotation.z = progress*.11
     lid.rotation.x = progress*-.13
     group.current.rotation.y = MathUtils.damp(group.current.rotation.y,frame.pointer.x*.45,4,delta)
   })
-  if (reducedMotion && lid) lid.position.y=lidHeight+.68
+  if (reducedMotion && lid) lid.position.y=lidHeight+.78
   return <group ref={group} position={[0,-.75,0]}>
     <primitive object={gift}/>
     <pointLight position={[0,.9,0]} distance={3} intensity={3} color="#ffc767"/>
@@ -33,9 +33,9 @@ export default function GiftModel({fallback}:{fallback:React.ReactNode}) {
       <Canvas camera={{position:[2.45,2.05,4.2],fov:36}} dpr={[1,1.5]}
         gl={{antialias:true,powerPreference:'low-power'}} fallback={fallback}
         frameloop={reducedMotion?'demand':'always'} aria-label="Hộp quà 3D">
-        <ambientLight intensity={1.8} color="#e5c6a2"/>
-        <directionalLight position={[-2,4,1]} color="#ffdfa3" intensity={3.6}/>
-        <directionalLight position={[2,1,-3]} color="#fa9c4d" intensity={2.3}/>
+        <ambientLight intensity={.85} color="#e5c6a2"/>
+        <directionalLight position={[-2,4,1]} color="#ffdfa3" intensity={2.5}/>
+        <directionalLight position={[2,1,-3]} color="#fa9c4d" intensity={1.7}/>
         <Model reducedMotion={reducedMotion}/>
       </Canvas>
     </Suspense>

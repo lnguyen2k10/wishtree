@@ -24,7 +24,7 @@ export default {
     if (!pathname.startsWith('/api/')) return await env.ASSETS.fetch(request as never) as unknown as Response
     if (pathname === '/api/health') return Response.json({status:'ok'})
     if (!env.HYPERDRIVE) return Response.json({error:'database_not_configured'}, {status:503})
-    if (Boolean(env.TURNSTILE_SECRET) !== Boolean(env.TURNSTILE_SITE_KEY)) {
+    if (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY) {
       return Response.json({error:'verification_not_configured'}, {status:503})
     }
     const database = new Client({connectionString: env.HYPERDRIVE.connectionString, connectionTimeoutMillis:5000})

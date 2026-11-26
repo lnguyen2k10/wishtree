@@ -13,11 +13,12 @@ def material(name, color, metallic, roughness):
     shader.inputs['Metallic'].default_value = metallic
     shader.inputs['Roughness'].default_value = roughness
     if name == 'Crimson velvet':
-        shader.inputs['Sheen Weight'].default_value = .5
+        shader.inputs['Sheen Weight'].default_value = .24
+        shader.inputs['Sheen Tint'].default_value = (.40,.020,.035,1)
         shader.inputs['Sheen Roughness'].default_value = .7
     return mat
 
-velvet = material('Crimson velvet',(.34,.013,.036),.12,.48)
+velvet = material('Crimson velvet',(.22,.006,.018),.04,.62)
 gold = material('Champagne gold',(.83,.51,.15),.82,.32)
 inside = material('Warm lining',(.53,.13,.033),.35,.43)
 
