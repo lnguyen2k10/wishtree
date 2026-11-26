@@ -154,12 +154,16 @@ api.get('/api/trees/:slug/inbox', async c => {
   const sessionHash = await ownerSessionHash(getCookie(c,cookie))
   if (!sessionHash || !slugPattern.test(c.req.param('slug'))) return c.json({error:'not_found'},404)
   const after = c.req.query('after') ?? null
+  const slotValue=c.req.query('slot')
+  if(slotValue!==undefined && (!/^\d{1,3}$/.test(slotValue) || after))return c.json({error:'validation'},400)
+  const slot=slotValue===undefined?null:Number(slotValue)
   if (after && !uuid.test(after)) return c.json({error:'validation'},400)
   const result = await c.env.DB.query(
     `select t.opens_at<=now() as open, coalesce((
        select json_agg(gift) from (
          select g.id,g.style,coalesce(g.opens_at,t.opens_at) as "opensAt",g.opened_at as "openedAt"
          from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null
+         and ($4::integer is null or g.scene_slot=$4)
          and ($3::uuid is null or (g.created_at,g.id) > (
            select created_at,id from wishtree.gifts where id=$3 and tree_slug=t.slug
          ))
@@ -169,7 +173,7 @@ api.get('/api/trees/:slug/inbox', async c => {
      from wishtree.trees t join wishtree.accounts a on a.id=t.owner_id
      join wishtree.sessions s on s.account_id=a.id and s.password_version=a.password_version
      where t.slug=$1 and s.token_hash=$2 and s.expires_at>now()`,
-    [c.req.param('slug'),sessionHash,after])
+    [c.req.param('slug'),sessionHash,after,slot])
   if (!result.rows[0]) return c.json({error:'not_found'},404)
   return c.json(result.rows[0])
 })
@@ -182,7 +186,7 @@ api.post('/api/trees/:slug/gifts/:id/reveal', async c => {
   if (!slugPattern.test(slug) || !uuid.test(id) || (!guestHash && !sessionHash)) {
     return c.json({error:'not_found'}, 404)
   }
-  const result = await c.env.DB.query<{wish:string;sender:string;canReply:boolean}>(
+  const result = await c.env.DB.query<{wish:string;sender:string;style:number;slot:number|null;canReply:boolean}>(
     `update wishtree.gifts g set opened_at=coalesce(g.opened_at,now())
       from wishtree.trees t
       where t.slug=g.tree_slug and g.id=$1 and t.slug=$2
@@ -190,15 +194,15 @@ api.post('/api/trees/:slug/gifts/:id/reveal', async c => {
       and ((t.owner_id is null and t.kind='personal' and g.guest_hash=$3) or exists (
         select 1 from wishtree.active_sessions s where s.account_id=t.owner_id and s.token_hash=$4
       ))
-      returning g.wish,g.sender,
+      returning g.wish,g.sender,g.style,g.scene_slot as slot,
         (t.kind='personal' and t.owner_id is not null and g.sender_account_id is not null and
           g.sender_account_id<>t.owner_id and g.reply_to is null and not exists(
             select 1 from wishtree.gifts response where response.reply_to=g.id
           )) as "canReply"`,
     [id,slug,guestHash,sessionHash])
   if (!result.rows[0]) return c.json({error:'not_found_or_sealed'}, 404)
-  const {wish,sender,canReply}=result.rows[0]
-  return c.json(canReply ? {wish,sender,canReply} : {wish,sender})
+  const {wish,sender,canReply,style,slot}=result.rows[0]
+  return c.json({wish,sender,...(canReply?{canReply}:{}),...(c.req.query('scene')==='1'?{style,slot}:{})})
 })
 
 api.post('/api/trees/:slug/gifts/:id/link-sender',async c=>{

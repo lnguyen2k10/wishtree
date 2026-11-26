@@ -1,11 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { InstancedMesh, MeshStandardMaterial, Object3D, type BufferGeometry, type Vector3 } from 'three'
-import { skins, type Parcel } from './contract'
+import { skins, type SceneParcel } from './contract'
 
 type BranchProps = {
   anchors: Vector3[]
-  parcels: Parcel[]
-  onOpen: (parcel: Parcel) => void
+  parcels: SceneParcel[]
+  onOpen: (parcel: SceneParcel) => void
   giftScale: number
 }
 

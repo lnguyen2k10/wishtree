@@ -7,8 +7,9 @@ export const skins = [
   {name:'Rose',detail:'Satin hồng · vàng hồng',color:'#ac526b',ribbon:'#f1ad8c',roughness:.44,metalness:.20,shape:[.93,1.05,1]},
 ] as const
 
-export type Parcel={id:string;slot:number;skin:number;sender:string;wish:string;opened:boolean}
-export type Motion={kind:'intro'|'send'|'ceremony'|'open';at:number;length:number;parcel?:Parcel}
+export type SceneParcel={id:string;slot:number;skin:number}
+export type Parcel=SceneParcel & {sender:string;wish:string;opened:boolean}
+export type Motion={kind:'intro'|'send'|'ceremony'|'open';at:number;length:number;parcel?:SceneParcel}
 export const durations={intro:2.5,send:2.5,ceremony:16,open:6}
 const key='wishtree-wonderland-review-v2'
 export type Ledger={parcels:Parcel[];ceremonySeen:boolean}

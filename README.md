@@ -2,6 +2,10 @@
 
 Bản Giáng sinh tiếng Việt cho cây cộng đồng, cây cá nhân và chiến dịch thương hiệu. Khách gửi lời chúc qua link hoặc QR, chọn kiểu gói và nhận quà đáp lễ ở chiến dịch. Chủ cây xem danh sách hộp quà đã niêm phong, ẩn hộp quà và mở lời chúc khi tới giờ máy chủ. Quà đáp lễ chứa lời chúc, không có giá trị đổi thưởng.
 
+## Cảnh Wonderland và cây Giáng sinh
+
+Đường dẫn `/cay/<slug>` dùng cảnh Wonderland 3D cho cây Giáng sinh khi WebGL sẵn sàng. Cây thật lấy vị trí hộp quà từ API. Cảnh lớp động dự phòng giữ được thao tác gửi, chia sẻ và mở quà. Chủ cây có thể bấm hộp trực tiếp hoặc dùng kho quà. Máy chủ kiểm tra quyền và thời điểm mở trước khi cung cấp lời chúc. Đường dẫn `/wonderland` là bản duyệt mỹ thuật, dùng dữ liệu trên trình duyệt.
+
 ## Chạy trên máy
 
 Yêu cầu Node.js 24 và npm. Mở hai terminal tại thư mục dự án.

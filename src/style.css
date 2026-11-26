@@ -253,3 +253,11 @@ dialog.flow-panel[open]{animation:flow-enter .24s ease-out}
 .campaign-stats div{padding:9px 4px;background:#173027;border-radius:8px;text-align:center}
 .campaign-stats dt{font-size:.73rem;color:#e5d3ab}
 .campaign-stats dd{margin:4px 0 0;font-size:1.13rem;color:#ffe3a1}
+
+.live-wonderland{position:absolute;inset:0}
+@media(max-width:749px){
+  .live-wonderland{inset:36px 0 112px}
+}
+.app:has(.live-wonderland[data-owner-interaction="true"]) > main{pointer-events:none}
+.app:has(.live-wonderland[data-owner-interaction="true"]) :is(.intro,.controls){pointer-events:auto}
+.live-wonderland[data-owner-interaction="true"]{pointer-events:auto}

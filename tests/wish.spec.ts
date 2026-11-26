@@ -12,7 +12,7 @@ test('mobile visitor can send a wish and share the tree when the 3D model fails'
   await page.goto('/cay/giang-sinh')
   await expect(page.getByRole('heading',{level:1})).toBeVisible()
   await expect(page.locator('.app')).toHaveAttribute('data-anchor-count','1000')
-  await page.getByRole('button',{name:'Bật cảnh 3D'}).click()
+  await expect(page.getByRole('button',{name:'Bật cảnh 3D'})).toBeVisible()
   await page.getByRole('button',{name:'Gửi lời chúc'}).click()
   await page.getByLabel('Tên của bạn').fill('Minh')
   await page.getByLabel('Lời chúc',{exact:true}).fill('Giáng sinh an lành!')
@@ -275,7 +275,7 @@ test('only the personal tree owner can send a single reply to a linked guest',as
     const data=gift()
     const received=await request.post('/api/trees/'+tree+'/gifts',{headers,data})
     expect(received.status()).toBe(201)
-    const {id}=await received.json()
+    const {id,slot}=await received.json()
     const recipient=await profile(sender,'Người gửi')
     const giftPath='/api/trees/'+tree+'/gifts/'+id
     expect((await sender.post(giftPath+'/link-sender',{data:{guestKey:data.guestKey}})).status()).toBe(200)
@@ -283,8 +283,11 @@ test('only the personal tree owner can send a single reply to a linked guest',as
     const reply={wish:'Cảm ơn bạn đã gửi quà!',style:2}
     expect((await owner.post(giftPath+'/reply',{data:reply})).status()).toBe(409)
     expect((await owner.post('/api/trees/'+tree+'/settings',{data:{title:'Cây của chủ nhà',theme:'tet',opensAt:new Date(Date.now()-800).toISOString()}})).status()).toBe(200)
-    const opened=await owner.post(giftPath+'/reveal',{data:{}})
-    expect(await opened.json()).toMatchObject({wish:data.wish,canReply:true})
+    const privateBranch='/api/trees/'+tree+'/inbox?slot='+slot
+    expect((await sender.get(privateBranch)).status()).toBe(404)
+    expect((await (await owner.get(privateBranch)).json()).gifts).toEqual([expect.objectContaining({id})])
+    const opened=await owner.post(giftPath+'/reveal?scene=1',{data:{}})
+    expect(await opened.json()).toMatchObject({wish:data.wish,canReply:true,slot,style:data.style})
     expect((await sender.post(giftPath+'/reply',{data:reply})).status()).toBe(409)
     const results=await Promise.all([0,1].map(()=>owner.post(giftPath+'/reply',{data:reply})))
     expect(results.map(result=>result.status()).sort()).toEqual([201,409])
@@ -295,4 +298,42 @@ test('only the personal tree owner can send a single reply to a linked guest',as
     const scene=await (await sender.get('/api/trees/'+recipient+'/scene')).json()
     expect(scene.gifts).toEqual([{s:0,v:2}])
   }finally{await Promise.all([owner,sender].map(user=>user.dispose()))}
+})
+
+test('a guest sends to a real personal tree and the owner opens the same gift after reload',async ({page,request})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  const headers={Origin:origin}
+  const owner=await page.request.post('/api/account/register',{headers,data:{
+    username:'live_'+crypto.randomUUID().slice(0,8),displayName:'Chủ Wonderland',password:'testing-tree-secret-123'
+  }})
+  expect(owner.status()).toBe(200)
+  const {slug}=await owner.json()
+  const tree='/cay/'+slug
+  const visitor=await request.post('/api/trees/'+slug+'/gifts',{headers,data:{
+    ...gift(),style:2,wish:'Chúc chủ Wonderland một mùa lễ bình an.'
+  }})
+  expect(visitor.status()).toBe(201)
+  const {slot}=await visitor.json()
+  const published=await (await request.get('/api/trees/'+slug+'/scene')).json()
+  expect(published.gifts).toContainEqual({s:slot,v:2})
+  expect((await request.get('/api/trees/'+slug+'/inbox?slot='+slot)).status()).toBe(404)
+
+  await page.goto(tree)
+  await expect(page.getByText('Chủ cây · Chủ Wonderland')).toBeVisible()
+  await page.getByRole('button',{name:'Quà của tôi'}).click()
+  await expect(page.getByRole('button',{name:/Quà 1 · Xanh thông/})).toBeDisabled()
+  const settings=await page.request.post('/api/trees/'+slug+'/settings',{headers,data:{
+    title:'Wonderland của tôi',theme:'christmas',opensAt:new Date(Date.now()-1000).toISOString(),
+    backdrop:'lodge',garland:'rainbow',music:'celebration'
+  }})
+  expect(settings.status()).toBe(200)
+  await page.reload()
+  await expect(page.getByRole('heading',{name:'Wonderland của tôi'})).toBeVisible()
+  await expect(page.locator('.app')).toHaveAttribute('data-backdrop','lodge')
+  await page.getByRole('button',{name:'Quà của tôi'}).click()
+  await page.getByRole('button',{name:/Quà 1 · Xanh thông/}).click()
+  await expect(page.getByText('Chúc chủ Wonderland một mùa lễ bình an.')).toBeVisible()
+  await page.reload()
+  await page.getByRole('button',{name:'Quà của tôi'}).click()
+  await expect(page.getByRole('button',{name:/Quà 1 · Xanh thông · Đã mở/})).toBeVisible()
 })

@@ -6,8 +6,9 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { BranchGifts } from './branch-gifts'
+import type { Garland } from '../tree-settings'
 import { branchAnchors, compactGift } from '../scene-slots'
-import { skins, type Motion, type Parcel } from './contract'
+import { skins, type Motion, type SceneParcel } from './contract'
 
 const {smoothstep,lerp}=MathUtils
 const up=new Vector3(0,1,0)
@@ -155,7 +156,7 @@ function Atmosphere({motion,low,still,actor}:{motion:Motion|null;low:boolean;sti
   </>
 }
 
-function TreeLights({anchors}:{anchors:Vector3[]}){
+function TreeLights({anchors,rainbow}:{anchors:Vector3[];rainbow:boolean}){
   const map=useMemo(()=>{
     const canvas=document.createElement('canvas')
     canvas.width=canvas.height=64
@@ -171,18 +172,21 @@ function TreeLights({anchors}:{anchors:Vector3[]}){
   },[])
   const geometry=useMemo(()=>{
     const strands=anchors.slice(0,620).filter((_,index)=>index%3===0)
-    return new BufferGeometry().setAttribute('position',new Float32BufferAttribute(strands.flatMap(p=>[p.x,p.y,p.z]),3))
+    const colors=['#ffa346','#ff648f','#65e2ff','#b3ff89'].map(value=>new Color(value))
+    return new BufferGeometry()
+      .setAttribute('position',new Float32BufferAttribute(strands.flatMap(p=>[p.x,p.y,p.z]),3))
+      .setAttribute('color',new Float32BufferAttribute(strands.flatMap((_,index)=>colors[index%colors.length].toArray()),3))
   },[anchors])
   useEffect(()=>()=>{geometry.dispose();map.dispose()},[geometry,map])
   return <points geometry={geometry}>
-    <pointsMaterial map={map} size={.105} color="#ffe2ae" transparent depthWrite={false} blending={AdditiveBlending}/>
+    <pointsMaterial map={map} size={.105} color={rainbow?'#ffffff':'#ffe2ae'} vertexColors={rainbow} transparent depthWrite={false} blending={AdditiveBlending}/>
   </points>
 }
 
-type Props={motion:Motion|null;selection:number|null;parcels:Parcel[];ready:()=>void;
-  onParcel:(parcel:Parcel)=>void;paused:boolean;still:boolean;onUnavailable:()=>void}
+type Props={motion:Motion|null;selection:number|null;parcels:SceneParcel[];ready:(count:number)=>void;
+  onParcel?:(parcel:SceneParcel)=>void;paused:boolean;still:boolean;onUnavailable:()=>void;garland?:Garland}
 
-function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailable}:Props){
+function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailable,garland='gold'}:Props){
   const {gl,scene,viewport,size}=useThree()
   useEffect(()=>{
     const canvas=gl.domElement
@@ -240,12 +244,19 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
     studio.dispose();pmrem.dispose()
     return ()=>{scene.environment=null;map.dispose()}
   },[gl,scene])
+  useEffect(()=>{
+    for(const material of model.materials){
+      if(!/bulb/.test(material.name))continue
+      material.emissiveIntensity=garland==='off'?0:2.9
+      material.emissive.set(garland==='rainbow'?'#fc6ab2':'#ffba48')
+    }
+  },[garland,model])
   const actor=useRef<Group>(null)
   const trunk=useRef<Group>(null)
   const keyLight=useRef<PointLight>(null)
   const target=useMemo(()=>new Vector3(0,2.55,0),[])
   useFrame(({clock,camera})=>{
-    if(!readyEffect.current){readyEffect.current=true;ready()}
+    if(!readyEffect.current){readyEffect.current=true;ready(anchors.length)}
     const t=motion?Math.max(0,(performance.now()-motion.at)/1000):0
     const kind=motion?.kind
     const gift=motion?.parcel
@@ -284,9 +295,9 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
   return <group position={[viewport.width*(low?0:.025),0,0]}>
     <group ref={trunk}>
       <primitive object={model.root}/>
-      <TreeLights anchors={anchors}/>
+      {garland!=='off' && <TreeLights anchors={anchors} rainbow={garland==='rainbow'}/>}
       <BranchGifts anchors={anchors} parcels={attached} parts={branchParts} giftScale={giftScale}
-        onOpen={parcel=>{if(!paused && !motion)onParcel(parcel)}}/>
+        onOpen={parcel=>{if(!paused && !motion)onParcel?.(parcel)}}/>
     </group>
     {[[-.95,.36,.42],[-.37,1.07,.32],[.57,.76,.46],[1.02,.12,.28]].map(([x,z,scale],index)=>
       <group key={x} position={[x,.025,z]} rotation-y={index*.32-.35} scale={scale}><Gift skin={index===1?1:0}/></group>)}
@@ -306,7 +317,7 @@ export default function WonderlandStage(props:Props){
     document.addEventListener('visibilitychange',update)
     return ()=>document.removeEventListener('visibilitychange',update)
   },[])
-  return <Canvas frameloop={visible && !props.still?'always':'demand'} aria-hidden="true" camera={{position:[0,2.58,10.5],fov:35}}
+  return <Canvas frameloop={visible && !props.still && !props.paused?'always':'demand'} aria-hidden="true" camera={{position:[0,2.58,10.5],fov:35}}
     dpr={[1,1.25]} gl={{alpha:true,antialias:false,powerPreference:'default'}}>
     <hemisphereLight color="#d2e5ff" groundColor="#553027" intensity={1.4}/>
     <directionalLight position={[3,6,4]} color="#ffe1a3" intensity={2.15}/>

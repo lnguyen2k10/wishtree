@@ -109,7 +109,7 @@ export default function Wonderland(){
     <div className="wl-world">
       {entered && renderStage && <StageBoundary fallback={showFallback}><Suspense fallback={null}>
         <Stage motion={motion} selection={visibleSkin} parcels={ledger.parcels} paused={!!panel} still={still}
-          ready={()=>setReady(true)} onParcel={open} onUnavailable={showFallback}/>
+          ready={()=>setReady(true)} onParcel={item=>{const selected=ledger.parcels.find(parcel=>parcel.id===item.id);if(selected)open(selected)}} onUnavailable={showFallback}/>
       </Suspense></StageBoundary>}
     </div>
     <div className="wl-shade" aria-hidden="true"/>

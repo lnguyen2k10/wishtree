@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Building2, Gift, Sparkles, Share2, Volume2, VolumeX, X, TreePine, Check, LockKeyhole, ScanLine, UserRound } from 'lucide-react'
@@ -12,12 +12,14 @@ import { TreeSettings, type Decoration, type Backdrop, type Garland, type Music,
 import { startTreeMusic } from './tree-music'
 import { downloadKeepsake } from './keepsake'
 import type { SceneGift } from './scene-slots'
+import { durations, type Motion, type SceneParcel } from './wonderland/contract'
 import { linkOutgoingWishes, rememberSent } from './outgoing-wishes'
 import { LayeredScene } from './layered-scene'
 import { seasons, wraps } from './scene-catalog'
 import { previewGifts, savePreviewGift, type PreviewGift } from './preview-gifts'
 import { contactReceipts, keepContactReceipt, withdrawContacts } from './contact-receipts'
 
+const WonderlandStage = lazy(()=>import('./wonderland/stage'))
 const ChristmasScene = lazy(()=>import('./christmas-scene'))
 const GiftModel = lazy(()=>import('./gift-model'))
 const giftImage = <img className="gift-art" src="/media/reveal.webp" width="500" height="500"
@@ -95,6 +97,7 @@ function App() {
   const [loadingInbox,setLoadingInbox]=useState(false)
   const [openingGift,setOpeningGift]=useState(false)
   const revealVersion=useRef(0)
+  const branchLookup=useRef(false)
   const [voucher,setVoucher]=useState<Voucher|null>(null)
   const [guestTree,setGuestTree]=useState('')
   const [contactAllowed,setContactAllowed]=useState(false)
@@ -123,16 +126,21 @@ function App() {
   const [copied, setCopied] = useState(false)
   const [model,setModel] = useState(false)
   const [sceneReady,setSceneReady] = useState(false)
-  const [sceneMode,setSceneMode] = useState(false)
+  const [sceneMode,setSceneMode] = useState(!visualPreview && location.pathname.startsWith('/cay/'))
   const [layerCount,setLayerCount]=useState(0)
+  const [stageMotion,setStageMotion]=useState<Motion|null>(null)
+  const revealParcel=useRef<SceneParcel|undefined>(undefined)
   const [draftDecor,setDraftDecor]=useState<Decoration|null>(null)
   const [sent,setSent] = useState(0)
   const [sendingAnimation,setSendingAnimation] = useState<'demo'|'live'|null>(null)
   const displayDecor=draftDecor ?? tree
+  const enhancedStage=sceneMode && !visualPreview && displayDecor.theme==='christmas'
+  const attachedParcels=useMemo(()=>sceneGifts.map(({s,v})=>({id:String(s),slot:s,skin:v})),[sceneGifts])
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
   const giftCount=visualPreview?demoGifts.length:tree.giftCount
   const [countdownFrame,setCountdownFrame] = useState(3)
   const markSceneReady = useCallback((count:number)=>{setSceneReady(true);setAnchorCount(count)},[])
-  const markSceneFailed = useCallback(()=>setSceneReady(false),[])
+  const markSceneFailed = useCallback(()=>{setSceneReady(false);setSceneMode(false)},[])
   const [phase, setPhase] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [openedWish, setOpenedWish] = useState('')
@@ -221,6 +229,7 @@ function App() {
       setModal('reveal')
       return
     }
+    if(stageMotion?.kind==='open')return
     const timers = [
       window.setTimeout(()=>setCountdownFrame(2),1000),
       window.setTimeout(()=>setCountdownFrame(1),2000),
@@ -238,17 +247,30 @@ function App() {
       gsap.killTweensOf(scene.current)
       gsap.set(scene.current,{clearProps:'transform'})
     }
-  }, [playing])
+  }, [playing,stageMotion])
 
   useEffect(()=>{
     if (!sendingAnimation) return
     const timer=window.setTimeout(()=>{
       setSendingAnimation(null)
+      setStageMotion(null)
       setLanding(null)
       setModal('sent')
-    }, 1400)
+    }, stageMotion?.kind==='send'?durations.send*1000:1400)
     return ()=>window.clearTimeout(timer)
-  },[sendingAnimation])
+  },[sendingAnimation,stageMotion])
+
+  function finishReveal(){
+    setStageMotion(null)
+    setPlaying(false)
+    setModal('reveal')
+  }
+
+  useEffect(()=>{
+    if(!playing || stageMotion?.kind!=='open')return
+    const timer=window.setTimeout(finishReveal,Math.max(0,stageMotion.at+stageMotion.length*1000-performance.now()))
+    return ()=>window.clearTimeout(timer)
+  },[playing,stageMotion])
 
   const seconds = Math.max(0, Math.ceil((Date.parse(tree.opensAt) - now - offset) / 1000))
   const time = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
@@ -333,6 +355,9 @@ function App() {
     if(typeof slot==='number' && (layerCount>slot || (sceneReady && sceneMode)) && !matchMedia('(prefers-reduced-motion: reduce)').matches){
       setModal(null)
       setLanding(slot)
+      if(enhancedStage && sceneReady){
+        setStageMotion({kind:'send',at:performance.now(),length:durations.send,parcel:{id:String(slot),slot,skin:style}})
+      }
       setSent(current=>current+1)
       setSendingAnimation(mode)
     }else setModal('sent')
@@ -372,6 +397,26 @@ function App() {
     finally{setLoadingInbox(false)}
   }
 
+  async function openBranch(parcel:SceneParcel){
+    if(!tree.ownsTree || branchLookup.current || openingGift || modal || playing || sendingAnimation)return
+    branchLookup.current=true
+    try{
+      const response=await fetch('/api/trees/'+slug+'/inbox?slot='+parcel.slot)
+      if(!response.ok)throw new Error()
+      const {gifts}=await response.json() as {gifts:InboxGift[]}
+      const gift=gifts[0]
+      if(!gift)throw new Error()
+      if(Date.parse(gift.opensAt)>Date.now()+offset){
+        await openInbox()
+        return
+      }
+      await reveal(false,gift.id)
+    }catch{
+      setError('Chưa tải được hộp quà. Vui lòng thử lại từ kho quà.')
+      setModal('inbox')
+    }finally{branchLookup.current=false}
+  }
+
   async function reveal(preview:boolean,ownedId?:string) {
     if(openingGift)return
     const version=++revealVersion.current
@@ -382,6 +427,7 @@ function App() {
     setOpenedSender('')
     setReplyId('');setReplySent(false)
     setVoucher(null)
+    revealParcel.current=undefined
     if(visualPreview && ownedId){
       const gift=demoGifts.find(item=>item.id===ownedId)
       if(gift){setOpenedWish(gift.wish);setOpenedSender(gift.sender)}
@@ -390,13 +436,16 @@ function App() {
       try{
         const saved=guestMode ? guest : ownedId ? {id:ownedId,guestKey:undefined} : JSON.parse(localStorage.getItem('wishtree:'+slug) ?? 'null')
         if(!saved)throw new Error('Trình duyệt này chưa lưu quà nào cho cây.')
-        const path=guestMode?'/api/guest-trees/'+slug+'/open':'/api/trees/'+slug+'/gifts/'+saved.id+'/reveal'
+        const path=guestMode?'/api/guest-trees/'+slug+'/open':'/api/trees/'+slug+'/gifts/'+saved.id+'/reveal?scene=1'
         const request={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guestKey:saved.guestKey})}
         const response=await fetch(path,request)
         if(!response.ok)throw new Error('Chưa thể mở hộp quà này.')
         const data=await response.json()
         setOpenedWish(data.wish)
         setOpenedSender(data.sender)
+        if(Number.isInteger(data.style))setRevealStyle(data.style)
+        const slot=Number.isInteger(data.slot)?data.slot:guestMode?sceneGifts[0]?.s ?? -1:-1
+        revealParcel.current={id:String(slot),slot,skin:data.style ?? (guestMode?sceneGifts[0]?.v ?? 0:style)}
         if(data.canReply && ownedId)setReplyId(ownedId)
         // The same authenticated request can be retried to read its existing allocation.
         void fetch('/api/vouchers/'+(data.id ?? saved.id)+'/open',request)
@@ -418,6 +467,10 @@ function App() {
     setCountdownFrame(3)
     setPhase(1)
     setPlaying(true)
+    if(enhancedStage && sceneReady && !reducedMotion){
+      setStageMotion({kind:'open',at:performance.now(),length:durations.open,
+        parcel:revealParcel.current ?? {id:'sample',slot:-1,skin:revealStyle}})
+    }
     if (!muted) {
       try {
         const audio = new AudioContext()
@@ -439,17 +492,20 @@ function App() {
     }
   }
 
+  const stagePlaying=enhancedStage && sceneReady && !!stageMotion
   return <div className="app" data-theme={displayDecor.theme} data-backdrop={displayDecor.backdrop} data-editor={modal==='settings'}
     data-tier={giftCount>=100?3:giftCount>=50?2:giftCount>=10?1:0}
     data-anchor-count={sceneMode && sceneReady?anchorCount:layerCount}
-    style={tree.brandColor ? {'--brand-accent':tree.brandColor} as CSSProperties : undefined} data-phase={playing ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
+    style={tree.brandColor ? {'--brand-accent':tree.brandColor} as CSSProperties : undefined} data-phase={playing && !stagePlaying ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
     <div className="scenery" ref={scene} aria-hidden="true">
       <LayeredScene theme={displayDecor.theme} backdrop={displayDecor.backdrop} garland={displayDecor.garland} gifts={sceneGifts}
         landing={landing} style={playing?revealStyle:style} phase={playing?phase:0}
         visibleTree={!sceneMode || !sceneReady} onReady={setLayerCount}/>
       {sceneMode && <SceneBoundary key={displayDecor.theme} onFailure={markSceneFailed}>
         <Suspense fallback={null}>
-          <ChristmasScene theme={displayDecor.theme} garland={displayDecor.garland} gifts={sceneGifts} landing={landing} phase={playing ? phase : 0} sent={sent} style={playing?revealStyle:style} ready={markSceneReady} paused={!!modal && modal!=='settings'}/>
+          {enhancedStage ? <div className="live-wonderland" data-owner-interaction={!!tree.ownsTree && !modal && !playing && !sendingAnimation}><WonderlandStage motion={stageMotion} selection={null}
+            parcels={attachedParcels} paused={!!modal} still={reducedMotion} garland={displayDecor.garland}
+            ready={markSceneReady} onUnavailable={markSceneFailed} onParcel={tree.ownsTree?openBranch:undefined}/></div> : <ChristmasScene theme={displayDecor.theme} garland={displayDecor.garland} gifts={sceneGifts} landing={landing} phase={playing ? phase : 0} sent={sent} style={playing?revealStyle:style} ready={markSceneReady} paused={!!modal && modal!=='settings'}/>}
         </Suspense>
       </SceneBoundary>}
     </div>
@@ -457,16 +513,16 @@ function App() {
     <div className="snow" aria-hidden="true">{Array.from({length:27}, (_, i) =>
       <i key={i} style={{left:((i*37.17)%100)+'%', animationDelay:(-i*.73)+'s', animationDuration:(9+(i%7))+'s'}}/>)}</div>
     {playing && <div className="reveal-effects" aria-live="polite">
-      <div className="flare"/>
-      {phase===1 && <div className="cinematic-count" aria-label={countdownFrame + ' giây'}>{countdownFrame}</div>}
-      {phase===2 && <div className="spiral" aria-hidden="true">
+      {!stagePlaying && <div className="flare"/>}
+      {!stagePlaying && phase===1 && <div className="cinematic-count" aria-label={countdownFrame + ' giây'}>{countdownFrame}</div>}
+      {!stagePlaying && phase===2 && <div className="spiral" aria-hidden="true">
         {Array.from({length:32},(_,i)=><i key={i} style={{'--twist':i*24+'deg','--radius':(18+i*3.7)+'px','--delay':i*.022+'s','--height':i*5+'px'} as CSSProperties}/>)}
       </div>}
-      {phase===3 && <div className="fireworks" aria-hidden="true">
+      {!stagePlaying && phase===3 && <div className="fireworks" aria-hidden="true">
         {[0,1,2].map(group=><div key={group}>{Array.from({length:22},(_,i)=><i key={i}
           style={{'--direction':i*360/22+'deg','--distance':(55+(i*29)%110)+'px','--delay':group*.18+'s'} as CSSProperties}/>)}</div>)}
       </div>}
-      <button className="secondary" onClick={() => {setPlaying(false); setModal('reveal')}}>Bỏ qua hiệu ứng</button>
+      <button className="secondary" onClick={finishReveal}>Bỏ qua hiệu ứng</button>
     </div>}
     <header>
       <a href="/" className="brand"><TreePine size={22} strokeWidth={1.5}/><span>WishTree</span></a>
