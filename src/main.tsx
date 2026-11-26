@@ -669,4 +669,7 @@ function App() {
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<App/>)
+const Wonderland = lazy(() => import('./wonderland/experience'))
+const showWonderland = ["/wonderland", "/wonderland/"].includes(location.pathname) ||
+  (import.meta.env.VITE_WONDERLAND_REVIEW === '1' && location.pathname === '/')
+createRoot(document.getElementById('root')!).render(showWonderland ? <Suspense fallback={null}><Wonderland/></Suspense> : <App/>)

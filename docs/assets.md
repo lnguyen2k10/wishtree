@@ -25,3 +25,16 @@ Bốn ảnh trong gói bàn giao chỉ được dùng để đối chiếu bố 
 | `layer-pine.webp`, `layer-mai.webp` | Cây thông và mai vàng riêng trên nền trong suốt, tạo bằng ImageGen. Render cây, dây đèn và hộp quà thành các lớp độc lập. |
 | `layer-gift.webp` | Hộp quà nhung riêng trên nền trong suốt, tạo bằng ImageGen. Nắp và thân chuyển động độc lập trong cảnh mở quà 2.5D. |
 | `pine-anchors.json`, `mai-anchors.json` | Mỗi tệp chứa 1.000 tọa độ trong vùng tán đục của ảnh cây tương ứng, phân bố theo các ô để tránh dồn quà vào một chỗ. |
+
+## Wonderland Gate 01
+
+| Tài sản | Nguồn và giấy phép |
+| --- | --- |
+| `wonderland-back*.webp`, `wonderland-poster*.webp` | Hai cảnh dựng riêng bằng OpenAI ImageGen. Dùng theo [Điều khoản OpenAI](https://openai.com/policies/terms-of-use/). Bản mobile là crop riêng. |
+| `fir.glb` và các texture nhúng | [Decorated Christmas Tree, tevy.dev](https://tevy.dev/models/christmas-tree), CC0 1.0. |
+| `gift.glb` | Mô hình và vật liệu PBR nguyên bản WishTree, dựng trong Blender. Sáu kiểu hộp thay đổi màu, độ nhám, độ kim loại và tỷ lệ. |
+| Điểm sáng, tuyết và hiệu ứng hạt | Texture điểm sáng vẽ bằng Canvas 2D. Tuyết và pháo hoa dựng bằng mã của WishTree trong WebGL. |
+| Âm thanh `src/wonderland/sound.ts` | Các nốt và nhịp hiệu ứng nguyên bản tổng hợp bằng Web Audio. Không dùng bản thu hoặc sample bên ngoài. |
+| Dự phòng `layer-gift.webp` | Hộp quà nguyên bản tạo bằng ImageGen, dùng theo điều khoản OpenAI. |
+
+Ở Gate 01, nền rừng và các lớp phong cảnh được dựng sẵn. Cây, ánh sáng, hạt và quà chuyển động trong cảnh WebGL. Giao diện có chế độ giảm chuyển động và dự phòng khi lỗi WebGL. Danh sách quà thử nghiệm lưu trên trình duyệt. Bộ phân bổ có 1.000 vị trí, sân khấu hiện vẽ tối đa 24 hộp mới nhất, các hộp trước đó vẫn mở được từ kho.

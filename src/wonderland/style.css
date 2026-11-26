@@ -1,0 +1,67 @@
+.wl{--ivory:#ffedc9;--gold:#ebbd6e;--ink:#081320;position:relative;isolation:isolate;height:100svh;min-height:480px;overflow:hidden;background:#091727 url('/media/wonderland-poster.webp') center 54%/cover no-repeat;color:var(--ivory);font:15px/1.4 system-ui,sans-serif}
+.wl[data-rendered=true]{background-image:url('/media/wonderland-back.webp')}
+.wl-world,.wl-shade{position:absolute;inset:0}
+.wl-shade{pointer-events:none;background:linear-gradient(180deg,#040910aa,transparent 23%,transparent 64%,#040910eb),linear-gradient(90deg,#04091035,transparent 43%)}
+.wl[data-entered=false] .wl-shade{background:linear-gradient(90deg,#030813e8,transparent 68%),linear-gradient(0deg,#02060edb,transparent 42%)}
+.wl-header{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:clamp(14px,3vw,40px);pointer-events:none;z-index:3}
+.wl-brand{display:flex;align-items:center;gap:10px;color:#ffe0a0;font:600 24px Georgia,serif;text-shadow:0 2px 18px #000}
+.wl button{cursor:pointer;font:600 14px/1.25 system-ui,sans-serif;min-height:44px;border-radius:24px;display:inline-flex;justify-content:center;align-items:center;gap:8px}
+.wl button:focus-visible,.wl :is(input,textarea):focus-visible{outline:2px solid #ffdc90;outline-offset:3px}
+.wl .wl-icon{width:44px;height:44px;padding:0;pointer-events:auto;border:1px solid #f6d89c55;color:var(--ivory);background:#071323c9}
+.wl .wl-primary{padding:12px 20px;background:linear-gradient(135deg,#ffe1a0,#dba351);border:1px solid #ffe6ad;color:#211406;box-shadow:0 8px 23px #12090072}
+.wl .wl-secondary{padding:11px 16px;background:#0d1b2ae6;border:1px solid #f6d89c55;color:var(--ivory)}
+.wl-intro,.wl-dock,.wl-film,.wl-sheet{position:absolute}
+.wl-intro{left:clamp(25px,8vw,120px);bottom:18%;max-width:87%}
+.wl :is(h1,h2){font-family:Georgia,serif;font-weight:400;color:var(--ivory);margin:0}
+.wl-intro h1{font-size:clamp(55px,8.3vw,125px);line-height:.91;letter-spacing:-.055em;text-shadow:0 6px 42px #010710;margin:0 0 28px}
+.wl-dock{left:clamp(22px,5vw,75px);bottom:55px}
+.wl-dock h1{font-size:clamp(36px,5.3vw,74px);line-height:1}
+.wl-dock p{margin:7px 0 16px}
+.wl-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wl-footer{position:absolute;bottom:13px;left:0;right:0;text-align:center;font-size:11px;color:#fff0d2b8;pointer-events:none}
+.wl-film{inset:0;pointer-events:none;display:flex;align-items:center;justify-content:end;flex-direction:column;padding-bottom:46px;text-shadow:0 2px 8px #000}
+.wl-film p{font:26px Georgia,serif;margin:0 0 12px}
+.wl-film button{pointer-events:auto}
+.wl-sheet{z-index:4;right:clamp(15px,4vw,62px);bottom:42px;width:min(420px,calc(100% - 30px));max-height:calc(100% - 118px);overflow:auto;padding:20px;color:var(--ivory);background:#071320f2;border:1px solid #d6b47c66;border-radius:22px;box-shadow:0 12px 70px #0009;outline:0}
+.wl-sheet-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+.wl-sheet h2{font-size:30px}
+.wl-sheet p{margin:5px 0 14px}
+.wl-skins{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.wl .wl-skin{border-radius:12px;border:1px solid #e3c0883b;color:var(--ivory);background:#152231;min-height:53px;flex-direction:column;padding:6px 3px;gap:4px;font-size:12px}
+.wl .wl-skin[aria-pressed=true]{border-color:#ffe0a0;background:#30281f}
+.wl-skin span{display:block;width:22px;height:15px;border-radius:3px;background:linear-gradient(90deg,transparent 40%,var(--ribbon) 40% 59%,transparent 59%),linear-gradient(180deg, #fff7,transparent 37%,#0004),var(--box)}
+.wl-sheet .wl-detail{margin:11px 0 14px;color:#e5cfad;font-size:13px}
+.wl-sheet form,.wl-sheet label{display:grid;gap:8px}
+.wl-sheet form{gap:12px}
+.wl-sheet :is(input:not([type=checkbox]),textarea){font:inherit;color:#fff0d9;border:1px solid #e1b87965;background:#112233;border-radius:9px;padding:9px 10px;width:100%;resize:vertical}
+.wl-sheet .wl-check{display:flex;align-items:center}
+.wl-sheet input[type=checkbox]{accent-color:#ffcf7e;width:17px;height:17px}
+.wl-inventory{list-style:none;padding:0;display:grid;gap:6px;margin:0 0 14px;max-height:30vh;overflow:auto}
+.wl-inventory button{width:100%;justify-content:flex-start;text-align:left}
+.wl-inventory small{margin-left:auto;color:#e8c580}
+.wl-sheet blockquote{overflow-wrap:anywhere;white-space:pre-wrap;border-left:2px solid var(--gold);padding:8px 0 8px 14px;margin:0 0 10px;font:22px/1.4 Georgia,serif}
+.wl-envelope{position:absolute;left:50%;top:44%;width:104px;height:67px;margin:-33px 0 0 -52px;opacity:0;text-align:center;color:#99550c;font-size:26px;padding-top:21px;background:linear-gradient(155deg,transparent 49%,#eab560 50%,transparent 51%),linear-gradient(205deg,transparent 49%,#eab560 50%,transparent 51%),#fff0ba;border:1px solid #fff3bc;border-radius:5px;box-shadow:0 0 36px #ffd26ab0;animation:wl-letter 2s 4s both}
+@keyframes wl-letter{from{opacity:0;transform:translateY(115px) rotate(-24deg) scale(.45)}25%,to{opacity:1}to{transform:translateY(-20px) rotate(0) scale(1)}}
+.wl-fallback-gift,.wl-pick-fallback{object-fit:contain;width:120px;height:100px}
+.wl-pick-fallback{display:block;margin:0 auto}
+.wl-fallback-gift{position:absolute;left:calc(50% - 60px);top:52%;background:url('/media/layer-gift.webp') center/contain no-repeat;animation:wl-fly 2.5s both}
+.wl[data-motion=open] .wl-fallback-gift{animation:wl-open 6s both}
+.wl-fallback-sparks{position:absolute;inset:14% 24% 27%;background:radial-gradient(ellipse,#ffcf79c0,transparent 68%);animation:wl-glow 3s infinite alternate}
+@keyframes wl-fly{to{transform:translateY(-140px) scale(.15) rotate(35deg);opacity:0}}
+@keyframes wl-open{0%{transform:scale(.2)}40%{transform:scale(1.5);filter:drop-shadow(0 0 20px #ffd36f)}65%,100%{opacity:0;transform:scale(1.8)}}
+@keyframes wl-glow{from{opacity:.06;transform:scale(.6)}to{opacity:.85;transform:scale(1.15)}}
+@media(max-width:749px){
+.wl{background-image:url('/media/wonderland-poster-mobile.webp');background-position:center}
+.wl[data-rendered=true]{background-image:url('/media/wonderland-back-mobile.webp')}
+.wl[data-entered=false] .wl-shade{background:linear-gradient(0deg,#040911f5 0%,#04091185 33%,transparent 70%)}
+.wl-intro{left:22px;bottom:12%}
+.wl-dock{bottom:40px;left:18px;right:12px}
+.wl-dock p{margin-bottom:10px}
+.wl-sheet{bottom:33px;right:10px;width:calc(100% - 20px);padding:14px}
+.wl-sheet-title{margin-bottom:7px}
+.wl-sheet h2{font-size:25px}
+}
+@media(max-width:749px){
+.wl .wl-world{bottom:108px;top:40px}
+.wl[data-motion=open] .wl-world,.wl[data-motion=send] .wl-world,.wl[data-motion=ceremony] .wl-world{top:12px;bottom:78px}
+}

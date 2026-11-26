@@ -1,0 +1,26 @@
+import { expect, test } from '@playwright/test'
+
+test.use({reducedMotion:'reduce',viewport:{width:390,height:844}})
+
+test('Wonderland persists a sent wish and returns it from the same parcel',async ({page})=>{
+  await page.goto('/wonderland')
+  await page.getByRole('button',{name:'Bước vào Wonderland'}).click()
+  await page.getByRole('button',{name:'Gửi một điều ước'}).click()
+  await page.getByRole('button',{name:'Emerald'}).click()
+  await expect(page.getByRole('button',{name:'Emerald'})).toHaveAttribute('aria-pressed','true')
+  await page.getByRole('button',{name:'Viết lời chúc'}).click()
+  await page.getByLabel('Tên người gửi').fill('Minh')
+  await page.getByLabel('Gửi ẩn danh').check()
+  await page.getByLabel('Lời chúc',{exact:true}).fill('Chúc Giáng Sinh an lành!')
+  await page.getByRole('button',{name:'Gửi quà lên cây'}).click()
+  await expect(page.getByRole('heading',{name:'Quà đã lên cây'})).toBeVisible()
+  await page.reload()
+  await page.getByRole('button',{name:'Bước vào Wonderland'}).click()
+  await page.getByRole('button',{name:/Kho quà 1/}).click()
+  await page.getByRole('button',{name:'Bắt đầu lễ khai mở'}).click()
+  await page.getByRole('button',{name:/Emerald · Nhánh 1 ·?\s*Chưa mở/}).click()
+  await expect(page.getByText('Chúc Giáng Sinh an lành!')).toBeVisible()
+  await expect(page.getByText('Từ Ẩn danh')).toBeVisible()
+  await page.getByRole('button',{name:'Về kho quà'}).click()
+  await expect(page.getByText('Đã mở',{exact:true})).toBeVisible()
+})
