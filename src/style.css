@@ -119,3 +119,28 @@ a.primary{text-decoration:none}
 .cinematic-count{position:absolute;top:30%;left:50%;transform:translateX(-50%);font:clamp(4rem,12vw,9rem) Georgia,serif;color:#ffe4ad;text-shadow:0 0 45px #e29539}
 [data-phase="5"] .flare{animation:flare 1.75s .55s ease-out both}
 [data-phase="2"] .spiral i{animation-duration:1.5s;animation-iteration-count:2}
+
+.dialog-actions{flex-wrap:wrap}
+dialog select{width:100%;min-height:42px;border:1px solid #ffe1a347;border-radius:8px;background:#11271e;color:#fff1d5;padding:9px;font:inherit}
+.tree-owner{margin-top:8px!important;display:flex;align-items:center;gap:8px;color:var(--brand-accent,#e2c88a)!important;font-size:.9rem}
+.tree-owner img{object-fit:contain;border-radius:3px}
+.campaign-tools details{margin-top:12px;padding:10px;border:1px solid #ffe1a347;border-radius:8px}
+.campaign-tools summary{cursor:pointer;font-weight:600}
+.voucher{padding:12px;border:1px solid #edb35a;border-radius:9px;margin:12px 0;color:#ffe9bb}
+[data-tier="1"] .scenery{filter:saturate(1.06) brightness(1.04)}
+[data-tier="2"] .scenery{filter:saturate(1.13) brightness(1.08)}
+[data-tier="3"] .scenery{filter:saturate(1.2) brightness(1.14)}
+[data-theme="tet"] .scenery{background-image:url('/media/tet.webp')}
+[data-theme="tet"][data-live-scene="true"] .scenery{background-image:url('/media/tet-clearing.webp')}
+[data-backdrop="lodge"][data-live-scene="true"] .scenery{background-image:url('/media/lodge.webp')}
+[data-backdrop="studio"][data-live-scene="true"] .scenery{background-image:radial-gradient(ellipse at 60% 49%,#664140,#241823 55%,#100c14 80%)}
+[data-theme="tet"] .snow i{background:#ffcb5a}
+@media(max-width:750px){.tree-owner{justify-content:center}}
+
+.recovery-email{margin-top:13px}
+.recovery-email summary{cursor:pointer}
+.contact-consent label:first-child{display:flex;align-items:center;gap:8px;font-size:.9rem}
+.contact-consent input[type="checkbox"]{width:auto;min-height:0;accent-color:#e9c580}
+
+.voucher[data-winner="true"]{animation:voucher-glow .9s ease-out}
+@keyframes voucher-glow{from{box-shadow:0 0 28px #ffd362}to{box-shadow:0 0 0 transparent}}

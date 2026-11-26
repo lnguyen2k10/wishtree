@@ -1,5 +1,5 @@
 import { Client } from 'pg'
-import type { R2Bucket, Fetcher } from '@cloudflare/workers-types'
+import type { R2Bucket, Fetcher, ExecutionContext } from '@cloudflare/workers-types'
 import api, { type Bindings } from './api'
 
 type Env = Omit<Bindings, 'DB'> & {
@@ -8,10 +8,10 @@ type Env = Omit<Bindings, 'DB'> & {
   ASSETS: Fetcher
 }
 
-const mediaFiles = new Set(['/media/forest.webp','/media/forest-mobile.webp','/media/reveal.webp','/media/gift.glb','/media/fir.glb','/media/forest-clearing.webp'])
+const mediaFiles = new Set(['/media/forest.webp','/media/forest-mobile.webp','/media/reveal.webp','/media/gift.glb','/media/fir.glb','/media/forest-clearing.webp','/media/mai.glb','/media/tet.webp','/media/tet-clearing.webp','/media/lodge.webp'])
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, context:ExecutionContext): Promise<Response> {
     const pathname = new URL(request.url).pathname
     if (request.method === 'GET' && env.MEDIA && mediaFiles.has(pathname)) {
       try {
@@ -30,7 +30,7 @@ export default {
     const database = new Client({connectionString: env.HYPERDRIVE.connectionString, connectionTimeoutMillis:5000})
     try {
       await database.connect()
-      return await api.fetch(request, {...env, DB:database})
+      return await api.fetch(request, {...env, DB:database, DEFER:job=>context.waitUntil(job)})
     } catch {
       return Response.json({error:'temporarily_unavailable'}, {status:503})
     } finally {

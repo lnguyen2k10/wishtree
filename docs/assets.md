@@ -15,3 +15,7 @@ Bốn ảnh trong gói bàn giao chỉ được dùng để đối chiếu bố 
 | `public/media/fir.glb` | Decorated Christmas Tree của tevy.dev, bản v1 LOD0, CC0 1.0. GLB dùng Meshopt và texture KTX2. [Nguồn](https://tevy.dev/models/christmas-tree) |
 | `public/media/forest-clearing.webp` | Nền rừng và tuần lộc được chỉnh riêng từ cảnh WishTree bằng ImageGen. Cây và hộp quà được hiển thị theo thời gian thực ở lớp trước. |
 | `public/media/basis/` | Basis Universal transcoder đi kèm Three.js, Apache 2.0. [Giấy phép](https://github.com/BinomialLLC/basis_universal/blob/master/LICENSE) |
+| `public/media/mai.glb` | Cherry Blossom Tree của tevy.dev, v1 LOD0, CC0 1.0. Chuyển thể tông vàng trong thời gian thực cho bản Tết. [Nguồn](https://tevy.dev/models/cherry-blossom-tree) |
+| `public/media/tet.webp`, `public/media/tet-clearing.webp` | Ảnh sân Tết tạo riêng bằng OpenAI ImageGen. Bản đầy đủ dùng khi WebGL lỗi, bản sân trống dùng cho cảnh 3D. |
+| `public/media/lodge.webp` | Nền nhà gỗ lễ hội tạo riêng bằng OpenAI ImageGen. |
+| Nhạc nền | Hai cách phối giai điệu gốc bằng Web Audio. |

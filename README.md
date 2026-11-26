@@ -22,6 +22,7 @@ Mở `http://127.0.0.1:5173`. API cục bộ dùng PGlite với các migration P
 ```sh
 npx playwright install chromium
 npm run build
+npm run test:db
 npm test
 npx wrangler deploy --dry-run
 ```
@@ -30,7 +31,7 @@ npx wrangler deploy --dry-run
 
 ## Cloudflare
 
-Bản trực tuyến tạm thời chạy build `VITE_VISUAL_PREVIEW=1` và phục vụ cảnh, QR, hiệu ứng gửi thử và mở thử. Gửi thử chạy hoạt ảnh tại chỗ. Form gửi vào cơ sở dữ liệu và tài khoản được ẩn ở chế độ này. Bản dùng dữ liệu cần các bước sau trong tài khoản Cloudflare và dự án Supabase dành riêng cho WishTree.
+Bản trực tuyến tạm thời chạy build `VITE_VISUAL_PREVIEW=1` và phục vụ hai cảnh, QR, trang trí thử, hiệu ứng gửi thử và mở thử. Gửi thử chạy hoạt ảnh tại chỗ. Form gửi vào cơ sở dữ liệu và tài khoản được ẩn ở chế độ này. Bản dùng dữ liệu cần các bước sau trong tài khoản Cloudflare và dự án Supabase dành riêng cho WishTree.
 
 1. Áp dụng các migration theo thứ tự trong `supabase/migrations`. Không thêm schema `wishtree` vào danh sách schema công khai của Data API. Tạo một PostgreSQL login riêng cho Worker và cấp quyền truy cập riêng vào schema này bằng `docs/runtime-role.sql`.
 2. Tạo Hyperdrive cho kết nối PostgreSQL của login trên, tắt cache câu truy vấn để giữ nhất quán cho dữ liệu tài khoản và giờ mở quà. Đặt cấu hình `hyperdrive` của `wrangler.jsonc` với binding `HYPERDRIVE` và ID của tài nguyên mới.
@@ -40,12 +41,15 @@ Bản trực tuyến tạm thời chạy build `VITE_VISUAL_PREVIEW=1` và phụ
 
 Thử nghiệm Worker cục bộ chỉ xác minh đóng gói. Hiện chưa có tài nguyên Hyperdrive, R2, Supabase hoặc Turnstile được gắn trên bản trực tuyến. Không dùng dự án Supabase khác của tài khoản.
 
-## Giới hạn hiện tại
+## Tính năng và giới hạn hiện tại
 
-- Cây thông, vật trang trí và hộp quà dùng mô hình 3D. Rừng và hươu dùng nền dựng sẵn. Cảnh giảm mật độ điểm ảnh trên điện thoại và chuyển về ảnh tĩnh nếu WebGL lỗi. Chất lượng thị giác cần được duyệt trên thiết bị mục tiêu.
-- Chiến dịch hỗ trợ tạo cây, đặt giờ, link/QR, đếm lượt gửi và nhận quà đáp lễ, hộp quà và ẩn nội dung. Chưa có bộ nhận diện tuỳ biến, tồn kho, phân bổ giải thưởng, đổi thưởng hoặc hàng đợi. Phần thưởng có giá trị đang tắt.
-- Mã khôi phục dùng một lần và không có email phục hồi. Hộp thư hiển thị tối đa 100 hộp quà cũ nhất. Mã nhận quà khách và chìa khoá mở quà của khách nằm trong trình duyệt đã gửi.
-- Cảnh mai vàng Tết và các bài kiểm thử tải phân tán qua Cloudflare/Supabase còn ở giai đoạn sau.
+- Mỗi cây hiện tên chủ sở hữu hoặc thương hiệu. Chủ cây đổi mùa, bối cảnh, dây đèn, nhạc nền, tên cây và giờ mở theo quy tắc khóa. Nhạc nền phát khi người xem bấm bật âm thanh.
+- Cây thông và bản cây mai vàng có 1.000 điểm neo tính từ mesh. Máy chủ cấp một vị trí duy nhất theo cây cho mỗi quà. Vị trí chưa nhận quà được ẩn. Vị trí đã cấp giữ nguyên qua tải lại, còn hộp thư vẫn nhận quà sau mốc 1.000. Vị trí của quà đã ẩn không cấp lại.
+- Khách gửi vào chiến dịch có cây tạm riêng giữ hộp quà đáp lễ. Mã nhận nằm trên trình duyệt đã gửi. Khi nhận vào tài khoản, quà giữ nguyên giờ mở và rời cây tạm. Hộp thư chia trang và hiển thị trạng thái đã mở.
+- Chiến dịch quản lý logo HTTPS, màu sắc, điều kiện, QR theo cửa hàng, đối soát số lượt truy cập, quà và mở quà, cùng xuất CSV của người đồng ý liên hệ. Chủ thể có thể rút đồng ý trên trình duyệt giữ biên nhận.
+- Voucher số lượng cố định có kho, cấp trên máy chủ sau giờ mở, một lượt mỗi tài khoản mỗi chiến dịch và xác nhận đổi duy nhất. Bản live chỉ được bật sau khi duyệt pháp lý và cấu hình `VOUCHERS_APPROVED=1`. Chế độ rút thăm dùng số ngẫu nhiên mật mã trên máy chủ và lưu một kết quả mỗi tài khoản. Cần duyệt pháp lý riêng và bật thêm `LUCKY_DRAW_APPROVED=1` để sử dụng thật.
+- Sau khôi phục mật khẩu, mã mới thay thế mã cũ và các phiên trước bị thu hồi. Email khôi phục tùy chọn được ẩn nếu chưa cấu hình nhà gửi. Thư xác minh và khôi phục dùng mã một lần 20 phút. Khi bật, cấu hình `RECOVERY_EMAIL_FROM` với địa chỉ Resend đã xác minh và lưu `RECOVERY_EMAIL_API_KEY` qua Worker secret.
+- Mô hình Tết hiện chuyển thể từ model hoa anh đào CC0 với cánh vàng, cần duyệt mỹ thuật cây mai trên thiết bị thật. Cần đo tải phân tán trên Cloudflare/Supabase, gồm gửi đồng thời vào cây lớn và giờ mở quà. Tích hợp QR với 1booking.asia và thử nghiệm giá vẫn cần quyền tích hợp và chiến dịch thương mại.
 
 ## Chi phí dự kiến
 

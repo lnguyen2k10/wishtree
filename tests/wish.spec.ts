@@ -45,7 +45,11 @@ test('API gates private content by server time, tree, and secret', async ({reque
   expect(responses.map(response => response.status())).toEqual([201,201])
   const first = await responses[0].json()
   expect(await responses[1].json()).toEqual(first)
-  expect(Object.keys(first)).toEqual(['id'])
+  expect(Object.keys(first)).toEqual(['id','slot'])
+  expect(first.slot).toEqual(expect.any(Number))
+  const markers=await (await request.get('/api/trees/giang-sinh/scene')).json()
+  expect(markers.gifts).toContainEqual({s:first.slot,v:data.style})
+  expect(JSON.stringify(markers)).not.toContain(data.wish)
   expect((await request.get('/api/trees/giang-sinh')).headers()['cache-control']).toBe('no-store')
   const reveal = (path:string,id:string,guestKey:string) => request.post(path + '/' + id + '/reveal',{data:{guestKey},headers})
   expect((await reveal(sealed,first.id,data.guestKey)).status()).toBe(404)
@@ -95,11 +99,17 @@ test('accounts, campaign tenant access and one-time return claims', async ({play
     const data = gift()
     const sent = await request.post('/api/trees/'+campaignSlug+'/gifts',{data,headers:{Origin:origin}})
     expect(sent.status()).toBe(201)
-    const {id,returnGift} = await sent.json()
+    const {id,returnGift,guestTree} = await sent.json()
     expect(returnGift).toBe(true)
+    expect((await request.get('/api/trees/'+guestTree)).status()).toBe(404)
+    const proof={data:{guestKey:data.guestKey},headers:{Origin:origin}}
+    const temporary=await request.post('/api/guest-trees/'+guestTree+'/read',proof)
+    expect(temporary.status()).toBe(200)
+    expect((await temporary.json()).sceneGifts).toEqual([{s:0,v:1}])
+    expect((await request.post('/api/guest-trees/'+guestTree+'/open',proof)).status()).toBe(404)
     expect((await user.get('/api/trees/'+campaignSlug+'/inbox')).status()).toBe(404)
     const inbox = await (await brand.get('/api/trees/'+campaignSlug+'/inbox')).json()
-    expect(inbox).toEqual({open:false,gifts:[{id,style:1}]})
+    expect(inbox).toMatchObject({open:false,gifts:[{id,style:1,openedAt:null}]})
     expect(await (await user.get('/api/campaigns')).json()).toEqual([])
     const hidePath = '/api/trees/'+campaignSlug+'/gifts/'+id+'/hide'
     expect((await user.post(hidePath)).status()).toBe(404)
@@ -111,8 +121,11 @@ test('accounts, campaign tenant access and one-time return claims', async ({play
     ])
     expect(claims.map(response=>response.status()).sort()).toEqual([201,409])
     expect((await (await user.get('/api/trees/'+slug+'/inbox')).json()).gifts).toHaveLength(1)
+    expect((await request.post('/api/guest-trees/'+guestTree+'/read',proof)).status()).toBe(404)
     const reset = {username,recoveryCode,password:'new-testing-password-2026'}
-    expect((await user.post('/api/account/recover',{data:reset})).status()).toBe(200)
+    const recovered=await user.post('/api/account/recover',{data:reset})
+    expect(recovered.status()).toBe(200)
+    expect((await recovered.json()).recoveryCode).toMatch(/^[a-f0-9]{64}$/)
     expect((await user.get('/api/account/me')).status()).toBe(401)
     expect((await user.post('/api/account/recover',{data:reset})).status()).toBe(403)
     expect((await user.post('/api/account/login',{data:{username,password}})).status()).toBe(403)
@@ -139,4 +152,143 @@ test('creates and opens a personal tree from the mobile account dialog',async ({
   await expect(page.getByText('Cây Giáng sinh của An')).toBeVisible()
   await page.getByRole('button',{name:'Quà của tôi'}).click()
   await expect(page.getByText('Chưa có hộp quà nào.')).toBeVisible()
+})
+
+test('owner settings persist and only the owner can change them',async ({playwright,request})=>{
+  const owner=await playwright.request.newContext({baseURL:origin,extraHTTPHeaders:{Origin:origin}})
+  try{
+    const registered=await owner.post('/api/account/register',{
+      data:{username:'decor_'+crypto.randomUUID().slice(0,8),displayName:'An',password:'testing-tree-secret-123'}
+    })
+    expect(registered.status()).toBe(200)
+    const {slug}=await registered.json()
+    const settings={title:'Cây của An',theme:'tet',opensAt:'2027-02-05T17:00:00Z',backdrop:'lodge',garland:'rainbow',music:'celebration'}
+    expect((await request.post('/api/trees/'+slug+'/settings',{data:settings,headers:{Origin:origin}})).status()).toBe(404)
+    expect((await owner.post('/api/trees/'+slug+'/settings',{data:settings})).status()).toBe(200)
+    expect(await (await request.get('/api/trees/'+slug)).json()).toMatchObject({
+      title:'Cây của An',ownerName:'An',theme:'tet',backdrop:'lodge',garland:'rainbow',music:'celebration',ownsTree:false
+    })
+  }finally{await owner.dispose()}
+})
+
+test('store QR attributes visits and wishes to the correct campaign',async ({playwright,request})=>{
+  const owner=await playwright.request.newContext({baseURL:origin,extraHTTPHeaders:{Origin:origin}})
+  try{
+    await owner.post('/api/account/register',{
+      data:{username:'shop_'+crypto.randomUUID().slice(0,8),displayName:'Chủ cửa hàng',password:'testing-tree-secret-123'}
+    })
+    const config={title:'Cây cửa hàng',returnWish:'Hẹn gặp lại!',opensAt:'2027-02-05T17:00:00Z',theme:'tet',brandColor:'#cc9933',brandName:'Cửa hàng An',terms:'Một quà mỗi lượt.'}
+    const campaign=await owner.post('/api/campaigns',{data:config})
+    expect(campaign.status()).toBe(201)
+    const {slug}=await campaign.json()
+    const loc=await owner.post('/api/campaigns/'+slug+'/locations',{data:{label:'Chi nhánh 1'}})
+    expect(loc.status()).toBe(201)
+    const {id}=await loc.json()
+    const headers={Origin:origin}
+    expect((await request.post('/api/campaigns/'+slug+'/visit',{data:{location:id},headers})).status()).toBe(204)
+    const optedIn={...gift(),location:id,contactEmail:'guest@example.test'}
+    expect((await request.post('/api/trees/'+slug+'/gifts',{data:optedIn,headers})).status()).toBe(400)
+    const stored=await request.post('/api/trees/'+slug+'/gifts',{data:{...optedIn,contactConsent:true},headers})
+    expect(stored.status()).toBe(201)
+    const saved=await stored.json()
+    const contacts='/api/campaigns/'+slug+'/contacts'
+    expect((await request.get(contacts)).status()).toBe(404)
+    expect((await (await owner.get(contacts)).json()).contacts).toMatchObject([{id:saved.id,email:optedIn.contactEmail}])
+    expect((await request.post(contacts+'/revoke',{data:{id:saved.id,guestKey:optedIn.guestKey},headers})).status()).toBe(200)
+    expect((await (await owner.get(contacts)).json()).contacts).toEqual([])
+    expect(await (await owner.get('/api/campaigns/'+slug+'/locations')).json()).toEqual({
+      slug,locations:[{id,label:'Chi nhánh 1',visits:1,gifts:1}]
+    })
+    expect((await owner.post('/api/campaigns',{data:{...config,slug,title:'Cây chi nhánh',opensAt:'2028-01-01T00:00:00Z'}})).status()).toBe(200)
+    const renamed=await (await request.get('/api/trees/'+slug)).json()
+    expect(renamed.title).toBe('Cây chi nhánh')
+    expect(Date.parse(renamed.opensAt)).toBe(Date.parse(config.opensAt))
+  }finally{await owner.dispose()}
+})
+
+test('voucher stock is allocated and redeemed once across concurrent requests',async ({playwright,request})=>{
+  const headers={Origin:origin}
+  const [brand,first,second]=await Promise.all(Array.from({length:3},()=>playwright.request.newContext({baseURL:origin,extraHTTPHeaders:headers})))
+  try{
+    for(const participant of [brand,first,second]){
+      expect((await participant.post('/api/account/register',{
+        data:{username:'vr_'+crypto.randomUUID().slice(0,8),displayName:'Kiểm thử',password:'testing-tree-secret-123'}
+      })).status()).toBe(200)
+    }
+    const campaign=await brand.post('/api/campaigns',{
+      data:{title:'Kho kiểm thử',returnWish:'Cảm ơn bạn!',terms:'Mỗi tài khoản một lượt.',opensAt:new Date(Date.now()+4400).toISOString()}
+    })
+    expect(campaign.status()).toBe(201)
+    const {slug}=await campaign.json()
+    const merchant='/api/campaigns/'+slug+'/vouchers'
+    expect((await brand.post(merchant+'/stock',{data:{codes:['TEST_VOUCHER_1'],label:'Quà kiểm thử'}})).status()).toBe(201)
+    expect((await brand.post(merchant+'/draw-config',{data:{mode:'draw',odds:10000}})).status()).toBe(200)
+    expect((await brand.post(merchant+'/enable',{data:{enabled:true}})).status()).toBe(200)
+    expect((await brand.post(merchant+'/draw-config',{data:{mode:'draw',odds:2000}})).status()).toBe(409)
+    const claimPaths=await Promise.all([first,second].map(async user=>{
+      const data=gift()
+      const issued=await request.post('/api/trees/'+slug+'/gifts',{data,headers})
+      expect(issued.status()).toBe(201)
+      const {id}=await issued.json()
+      const claimed=await user.post('/api/claims',{data:{id,guestKey:data.guestKey}})
+      expect(claimed.status()).toBe(201)
+      const received=await claimed.json()
+      const profile=await (await user.get('/api/account/me')).json()
+      const voucherPath='/api/vouchers/'+received.id+'/open'
+      expect(await (await user.post(voucherPath)).json()).toEqual({voucher:null})
+      return {user,voucherPath,revealPath:'/api/trees/'+profile.slug+'/gifts/'+received.id+'/reveal'}
+    }))
+    await expect.poll(async()=>{
+      const response=await claimPaths[0].user.post(claimPaths[0].revealPath,{data:{}})
+      return response.status()
+    },{timeout:10000}).toBe(200)
+    expect((await second.post(claimPaths[1].revealPath,{data:{}})).status()).toBe(200)
+    const allocations=await Promise.all(claimPaths.map(async ({user,voucherPath})=>
+      (await user.post(voucherPath)).json()
+    ))
+    expect(allocations.filter(result=>result.voucher?.code==='TEST_VOUCHER_1' && result.voucher.mode==='draw')).toHaveLength(1)
+    const winner=claimPaths[allocations.findIndex(result=>result.voucher)]
+    expect((await (await winner.user.post(winner.voucherPath)).json()).voucher.code).toBe('TEST_VOUCHER_1')
+    expect((await first.post(merchant+'/redeem',{data:{code:'TEST_VOUCHER_1'}})).status()).toBe(404)
+    const redeemed=await Promise.all([0,1].map(()=>brand.post(merchant+'/redeem',{data:{code:'TEST_VOUCHER_1'}})))
+    expect(redeemed.map(response=>response.status()).sort()).toEqual([200,409])
+    expect((await (await winner.user.post(winner.voucherPath)).json()).voucher.redeemed).toBe(true)
+  }finally{await Promise.all([brand,first,second].map(context=>context.dispose()))}
+})
+
+test('only the personal tree owner can send a single reply to a linked guest',async ({playwright,request})=>{
+  const headers={Origin:origin}
+  const [owner,sender]=await Promise.all([0,1].map(()=>playwright.request.newContext({baseURL:origin,extraHTTPHeaders:headers})))
+  try{
+    const profile=async (user:typeof owner,displayName:string)=>{
+      const created=await user.post('/api/account/register',{data:{
+        username:'reply_'+crypto.randomUUID().slice(0,8),displayName,password:'testing-tree-secret-123'
+      }})
+      expect(created.status()).toBe(200)
+      return (await created.json()).slug as string
+    }
+    const tree=await profile(owner,'Chủ cây')
+    const data=gift()
+    const received=await request.post('/api/trees/'+tree+'/gifts',{headers,data})
+    expect(received.status()).toBe(201)
+    const {id}=await received.json()
+    const recipient=await profile(sender,'Người gửi')
+    const giftPath='/api/trees/'+tree+'/gifts/'+id
+    expect((await sender.post(giftPath+'/link-sender',{data:{guestKey:data.guestKey}})).status()).toBe(200)
+    expect((await sender.post(giftPath+'/reveal',{data:{guestKey:data.guestKey}})).status()).toBe(404)
+    const reply={wish:'Cảm ơn bạn đã gửi quà!',style:2}
+    expect((await owner.post(giftPath+'/reply',{data:reply})).status()).toBe(409)
+    expect((await owner.post('/api/trees/'+tree+'/settings',{data:{title:'Cây của chủ nhà',theme:'tet',opensAt:new Date(Date.now()-800).toISOString()}})).status()).toBe(200)
+    const opened=await owner.post(giftPath+'/reveal',{data:{}})
+    expect(await opened.json()).toMatchObject({wish:data.wish,canReply:true})
+    expect((await sender.post(giftPath+'/reply',{data:reply})).status()).toBe(409)
+    const results=await Promise.all([0,1].map(()=>owner.post(giftPath+'/reply',{data:reply})))
+    expect(results.map(result=>result.status()).sort()).toEqual([201,409])
+    const inbox=await (await sender.get('/api/trees/'+recipient+'/inbox')).json()
+    expect(inbox.gifts).toHaveLength(1)
+    expect(inbox.gifts[0].style).toBe(2)
+    expect(JSON.stringify(inbox)).not.toContain(reply.wish)
+    const scene=await (await sender.get('/api/trees/'+recipient+'/scene')).json()
+    expect(scene.gifts).toEqual([{s:0,v:2}])
+  }finally{await Promise.all([owner,sender].map(user=>user.dispose()))}
 })

@@ -12,3 +12,10 @@
 - Ảnh cảnh 3D được chụp với Chromium WebGL tại 1440 × 900 và 390 × 844. Kiểm thử trình duyệt đã chạy gửi thử, theo dõi đủ năm giai đoạn mở quà, rồi kiểm tra chuyển về ảnh tĩnh và bỏ qua hiệu ứng.
 - Năm bài kiểm thử chức năng đã qua, bao gồm gửi và chia sẻ khi trình duyệt không tải được model cây. Bài chụp ảnh tùy chọn được chạy riêng cho bản đồ họa. Build và Wrangler dry-run thành công.
 - Bản Cloudflare tạm thời đã tải lên model, trình giải mã texture và ảnh duyệt mới. Cần duyệt hình ảnh và đo hiệu năng trên thiết bị iOS/Android thật trước khi phát hành.
+
+## Nền tảng và điểm neo quà — 26/11/2026
+
+- Build TypeScript/Vite và Wrangler dry-run thành công. Chín kiểm thử Playwright chức năng và hai kiểm thử PostgreSQL cục bộ đã qua.
+- Hai cảnh WebGL đã sinh đúng 1.000 điểm neo. Chromium kiểm tra gửi thử, hộp xuất hiện trên cây và biểu mẫu đổi bối cảnh, dây đèn, nhạc. Ảnh duyệt mới gồm cây thông 1440 × 900 và cây mai 390 × 844.
+- Dữ liệu kiểm thử gồm 1.002 lượt gửi vào một cây, trong đó 1.000 vị trí duy nhất được cấp. Kiểm thử cũng xác nhận gửi lại dùng cùng vị trí, quà hồi đáp dùng một lần, cây tạm bị thu hồi sau khi nhận, dữ liệu liên hệ chỉ khả dụng khi có đồng ý, và rút thăm/đổi voucher không cấp vượt kho trong các yêu cầu đồng thời. Email được kiểm thử với bộ gửi giả lập.
+- [Bản trực tuyến tạm thời](https://wishtree-visual-preview.wary-sundae.workers.dev) và [ảnh duyệt](https://wishtree-visual-preview.wary-sundae.workers.dev/review/) đã đối chiếu qua HTTPS. Bản công khai là preview, chưa kết nối cơ sở dữ liệu hoặc dịch vụ gửi email sản xuất. Quà và voucher kiểm thử không có giá trị thật.

@@ -1,11 +1,18 @@
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, Material, MathUtils, Mesh, MeshStandardMaterial, Points, PointsMaterial, Vector3 } from 'three'
+import { AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, Material, MathUtils, Mesh, MeshStandardMaterial, Points, PointsMaterial, Vector3 } from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
+import { AttachedGifts, branchAnchors, type SceneGift } from './scene-slots'
+import type { Garland, Theme } from './tree-settings'
+
+type SceneProps = {
+  phase:number;sent:number;style:number;ready:(count:number)=>void;paused:boolean
+  theme:Theme;garland:Garland;gifts:SceneGift[];landing:number|null
+}
 const height = 5
 
 function createGiftPile(source: Group) {
@@ -38,16 +45,20 @@ function createGiftPile(source: Group) {
   }
   return pile
 }
-function addBulbGlow(tree:Group) {
+function addBulbGlow(tree:Group,garland:Garland) {
+  if(garland==='off')return
   tree.updateMatrixWorld(true)
   const positions:number[]=[]
   const sample=new Vector3()
+  const colors:number[]=[]
   tree.traverse(node=>{
     if (!(node instanceof Mesh) || Array.isArray(node.material) || node.material.name!=='bulb') return
     const points=node.geometry.getAttribute('position')
     for(let index=0;index<points.count;index+=24) {
       sample.fromBufferAttribute(points,index).applyMatrix4(node.matrixWorld)
       positions.push(sample.x,sample.y,sample.z)
+      const tint=new Color().setHSL((index*.017)%1,.9,.62)
+      colors.push(tint.r,tint.g,tint.b)
     }
   })
   const gradient=document.createElement('canvas')
@@ -61,20 +72,37 @@ function addBulbGlow(tree:Group) {
   paint.fillStyle=halo
   paint.fillRect(0,0,32,32)
   const geometry=new BufferGeometry().setAttribute('position',new Float32BufferAttribute(positions,3))
+  if(garland==='rainbow')geometry.setAttribute('color',new Float32BufferAttribute(colors,3))
   const glow=new Points(geometry,new PointsMaterial({
     map:new CanvasTexture(gradient),size:.145,transparent:true,
-    blending:AdditiveBlending,depthWrite:false,opacity:.66
+    blending:AdditiveBlending,depthWrite:false,opacity:.66,vertexColors:garland==='rainbow'
   }))
   glow.name='Tree bulb glow'
   return glow
 }
 
-function World({phase, sent, style, low, still, ready}: {
-  phase:number; sent:number; style:number; low:boolean; still:boolean; ready:()=>void
-}) {
+function BlossomLights({points,garland}:{points:Vector3[];garland:Garland}) {
+  const geometry=useMemo(()=>{
+    const coords:number[]=[],colors:number[]=[]
+    const gold=new Color('#ffba46')
+    points.slice(0,180).filter((_,index)=>index%3===0).forEach((point,index)=>{
+      coords.push(point.x,point.y+.035,point.z)
+      const color=garland==='rainbow' ? new Color().setHSL((index*.183)%1,1,.67) : gold
+      colors.push(color.r,color.g,color.b)
+    })
+    return new BufferGeometry().setAttribute('position',new Float32BufferAttribute(coords,3))
+      .setAttribute('color',new Float32BufferAttribute(colors,3))
+  },[points,garland])
+  useEffect(()=>()=>geometry.dispose(),[geometry])
+  if(garland==='off')return null
+  return <points geometry={geometry}><pointsMaterial size={.038} vertexColors
+    transparent opacity={.92} blending={AdditiveBlending} depthWrite={false}/></points>
+}
+
+function World({phase,sent,style,low,still,ready,theme,garland,gifts,landing}: SceneProps & {low:boolean;still:boolean}) {
   const gl=useThree(state=>state.gl)
   const textureLoader=useMemo(()=>new KTX2Loader().setTranscoderPath('/media/basis/').setWorkerLimit(1).detectSupport(gl),[gl])
-  const fir = useLoader(GLTFLoader,'/media/fir.glb',loader=>{
+  const fir = useLoader(GLTFLoader,theme==='tet'?'/media/mai.glb':'/media/fir.glb',loader=>{
     loader.setMeshoptDecoder(MeshoptDecoder)
     loader.setKTX2Loader(textureLoader)
   })
@@ -94,6 +122,15 @@ function World({phase, sent, style, low, still, ready}: {
         material.emissiveIntensity=1.1
         node.material=material
       }
+      if(node.material.name==='cherry_blossom_0'){
+        const material=node.material.clone()
+        material.color.set('#ffdc36')
+        material.emissive.set('#b76521')
+        material.emissiveMap=material.map
+        material.emissiveIntensity=.35
+        node.material=material
+      }
+      if(garland==='off' && ['bulb','light_wire'].includes(node.material.name))node.visible=false
       if (node.material.name==='bulb') {
         const material=node.material.clone()
         material.emissive.set('#ffbf59')
@@ -101,12 +138,14 @@ function World({phase, sent, style, low, still, ready}: {
         node.material=material
       }
     })
-    const glow=addBulbGlow(root)
+    const glow=addBulbGlow(root,garland)
     if(glow) root.add(glow)
-    root.scale.set(scale,scale,scale)
-    root.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale)
+    const width=theme==='tet' ? scale*.70 : scale
+    root.scale.set(width,scale,width)
+    root.position.set(-center.x*width,-bounds.min.y*scale,-center.z*width)
     return root
-  },[fir])
+  },[fir,garland,theme])
+  const anchors=useMemo(()=>branchAnchors(model),[model])
   const box=useMemo(()=>{
     const root=gift.scene.clone(true)
     if (style === 0) return root
@@ -132,7 +171,7 @@ function World({phase, sent, style, low, still, ready}: {
   const tree=useRef<Group>(null)
   const clock=useRef({phase:-1,sent:-1,at:0,launch:-Infinity})
   const {invalidate,viewport}=useThree()
-  useEffect(()=>{ready()},[ready])
+  useEffect(()=>{ready(anchors.length)},[ready,anchors])
   useEffect(()=>{invalidate()},[phase,sent,invalidate])
   useFrame(({clock:timer},delta)=>{
     const t=timer.elapsedTime
@@ -145,15 +184,19 @@ function World({phase, sent, style, low, still, ready}: {
     const opening=MathUtils.smoothstep(dt,.38,2.4)
     const object=flying.current!
     const cinematic=phase>=4
-    object.visible=cinematic || (!still && sent>0)
+    object.visible=cinematic || (!still && sent>0 && landing!==null)
     if(cinematic){
       const travel=phase===4 ? approaching : 1
       object.position.set(0,MathUtils.lerp(1.22,2.12,travel),MathUtils.lerp(.8,3,travel))
       object.scale.setScalar(MathUtils.lerp(.26,.78,travel))
       object.rotation.y=MathUtils.lerp(.48,-.24,travel)
     }else{
-      object.position.set(MathUtils.lerp(-1.35,.73,sending),.15+sending*2+Math.sin(sending*Math.PI)*.8,MathUtils.lerp(3,.82,sending))
-      object.scale.setScalar(MathUtils.lerp(.47,.16,sending))
+      const anchor=landing===null ? undefined : anchors[landing]
+      const target=anchor?.clone().applyEuler(tree.current!.rotation)
+      object.position.set(MathUtils.lerp(-1.35,target?.x ?? .73,sending),
+        MathUtils.lerp(.15,target?.y ?? 2.15,sending)+Math.sin(sending*Math.PI)*.8,
+        MathUtils.lerp(3,target?.z ?? .82,sending))
+      object.scale.setScalar(MathUtils.lerp(.47,.076,sending))
       object.rotation.y=sending*Math.PI*1.4
     }
     const loosen=phase===5 ? MathUtils.smoothstep(dt,0,1.4) : 0
@@ -175,7 +218,8 @@ function World({phase, sent, style, low, still, ready}: {
   return <group position={[viewport.width*(low?0:.036),-.02,0]}>
     <group ref={tree}>
       <primitive object={model}/>
-
+      {theme==='tet' && <BlossomLights points={anchors} garland={garland}/>}
+      <AttachedGifts source={gift.scene} gifts={gifts} anchors={anchors} landing={landing}/>
     </group>
     <primitive object={pile}/>
     <pointLight position={[-.4,2.2,2.1]} intensity={phase===3 ? 14 : 5} distance={5} color="#ffc276"/>
@@ -186,21 +230,19 @@ function World({phase, sent, style, low, still, ready}: {
   </group>
 }
 
-export default function ChristmasScene({phase,sent,style,ready,paused}: {
-  phase:number;sent:number;style:number;ready:()=>void;paused:boolean
-}) {
+export default function ChristmasScene(props:SceneProps) {
   const low=matchMedia('(max-width: 750px), (pointer: coarse)').matches
   const still=matchMedia('(prefers-reduced-motion: reduce)').matches
   return <Canvas
     camera={{position:[0,2.57,9.65],fov:36}}
     dpr={low ? [1,1.2] : [1,1.6]}
-    frameloop={still || paused ? 'demand' : 'always'}
+    frameloop={still || props.paused ? 'demand' : 'always'}
     onCreated={({camera})=>camera.lookAt(0,2.52,0)}
     gl={{alpha:true,antialias:!low,powerPreference:'low-power'}}
   >
     <hemisphereLight color="#dfecb9" groundColor="#13342b" intensity={2.25}/>
     <directionalLight position={[2,5,4]} color="#ffd59c" intensity={3.5}/>
     <directionalLight position={[-3,4,-4]} color="#a9e9dc" intensity={2}/>
-    <World {...{phase,sent,style,low,still,ready}}/>
+    <World {...props} low={low} still={still}/>
   </Canvas>
 }

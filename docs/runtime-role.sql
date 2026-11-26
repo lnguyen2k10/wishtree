@@ -9,9 +9,12 @@ declare
   tbl text;
 begin
   foreach tbl in array array[
-    'trees','gifts','accounts','sessions','recovery_codes','campaigns','return_claims','audit_log'
+    'trees','gifts','accounts','sessions','recovery_codes','campaigns','return_claims','audit_log','campaign_locations','vouchers','voucher_results','account_emails','campaign_contacts'
   ] loop
     execute format('drop policy if exists runtime_access on wishtree.%I',tbl);
     execute format('create policy runtime_access on wishtree.%I to wishtree_runtime using (true) with check (true)',tbl);
   end loop;
 end $$;
+
+grant execute on function wishtree.open_voucher(uuid,text,integer,boolean) to wishtree_runtime;
+grant execute on function wishtree.assign_scene_slot() to wishtree_runtime;

@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "serve": "wrangler dev",
     "deploy": "wrangler deploy",
-    "api": "node worker/local.ts"
+    "api": "node worker/local.ts",
+    "test:db": "node --test tests/platform-db.test.mjs"
   },
   "keywords": [],
   "author": "",

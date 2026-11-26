@@ -4,6 +4,7 @@ import { getCookie } from 'hono/cookie'
 import accounts, { cookie, ownerSessionHash } from './accounts.ts'
 import { hash, uuid } from './security.ts'
 import campaigns from './campaigns.ts'
+import vouchers from './vouchers.ts'
 
 export interface Database {
   query<T>(statement: string, values?: unknown[]): Promise<{rows: T[]}>
@@ -17,6 +18,12 @@ export interface Bindings {
   WRITE_LIMIT?: RateLimit
   TURNSTILE_SECRET?: string
   TURNSTILE_SITE_KEY?: string
+  VOUCHERS_APPROVED?: string
+  LUCKY_DRAW_APPROVED?: string
+  RECOVERY_EMAIL_API_KEY?:string
+  RECOVERY_EMAIL_FROM?:string
+  SEND_RECOVERY_EMAIL?:(to:string,code:string,purpose:'verify'|'reset')=>Promise<void>
+  DEFER?:(job:Promise<unknown>)=>void
 }
 
 const slugPattern = /^[a-z0-9_-]{1,70}$/
@@ -40,6 +47,7 @@ api.onError((error, c) => {
 
 api.route('/',accounts)
 api.route('/',campaigns)
+api.route('/',vouchers)
 
 api.get('/api/health', c => c.json({status:'ok'}))
 
@@ -48,13 +56,15 @@ api.get('/api/trees/:slug', async c => {
   if (!slugPattern.test(slug)) return c.json({error:'not_found'}, 404)
   const sessionHash = await ownerSessionHash(getCookie(c,cookie))
   const result = await c.env.DB.query(
-    `select t.kind,exists(
+    `select t.kind,t.theme,t.backdrop,t.garland,t.music,a.display_name as "ownerName", c.brand_name as "brandName",c.brand_color as "brandColor",c.logo_url as "logoUrl",
+      c.participation_terms as terms,
+      case when c.reward_mode='draw' and c.vouchers_enabled and $3 then c.draw_odds end as "drawOdds", exists(
       select 1 from wishtree.sessions s join wishtree.accounts a
       on a.id=s.account_id and a.password_version=s.password_version
       where a.id=t.owner_id and s.token_hash=$2 and s.expires_at>now()
     ) as "ownsTree", t.title, t.opens_at as "opensAt", now() as now,
       (select count(*)::integer from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null) as "giftCount"
-      from wishtree.trees t where t.slug=$1`, [slug,sessionHash])
+      from wishtree.trees t left join wishtree.accounts a on a.id=t.owner_id left join wishtree.campaigns c on c.tree_slug=t.slug where t.slug=$1 and t.kind<>'guest'`, [slug,sessionHash,c.env.LUCKY_DRAW_APPROVED==='1' && c.env.VOUCHERS_APPROVED==='1'])
   if (!result.rows[0]) return c.json({error:'not_found'}, 404)
   return c.json({...result.rows[0] as object, turnstileSiteKey:c.env.TURNSTILE_SITE_KEY})
 })
@@ -78,6 +88,10 @@ api.post('/api/trees/:slug/gifts', async c => {
     return c.json({error:'validation'}, 400)
   }
   const guestHash = await hash(data.guestKey.toLowerCase())
+  const contact=typeof data.contactEmail==='string' ? data.contactEmail.trim().toLowerCase() : ''
+  if(contact && (data.contactConsent!==true || contact.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact))) {
+    return c.json({error:'contact_validation'},400)
+  }
 
   if (c.env.TURNSTILE_SECRET) {
     const params = new URLSearchParams({secret:c.env.TURNSTILE_SECRET,response:String(data.turnstileToken ?? ''),remoteip:ip})
@@ -88,40 +102,74 @@ api.post('/api/trees/:slug/gifts', async c => {
     }
   }
 
-  const result = await c.env.DB.query<{id:string;returnGift:boolean}>(
+  const senderSession=await ownerSessionHash(getCookie(c,cookie))
+  const location = typeof data.location === 'string' && uuid.test(data.location) ? data.location : null
+  const result = await c.env.DB.query<{id:string;returnGift:boolean;guestTree:string|null}>(
     `with gift_result as (
-      insert into wishtree.gifts as gift (tree_slug, request_id, guest_hash, sender, wish, style)
-      select slug,$2,$3,$4,$5,$6 from wishtree.trees where slug=$1
-      on conflict (tree_slug, request_id) do update set request_id=excluded.request_id
+      insert into wishtree.gifts as gift (tree_slug,request_id,guest_hash,sender,wish,style,location_id,sender_account_id)
+      select t.slug,$2,$3,$4,$5,$6,l.id,session.account_id from wishtree.trees t
+      left join wishtree.active_sessions session on session.token_hash=$9
+      left join wishtree.campaign_locations l on l.id=$7 and l.campaign_slug=t.slug
+      where t.slug=$1 and t.kind<>'guest'
+      on conflict (tree_slug,request_id) do update set request_id=excluded.request_id
         where gift.guest_hash=excluded.guest_hash and gift.sender=excluded.sender
         and gift.wish=excluded.wish and gift.style=excluded.style
+        and gift.location_id is not distinct from excluded.location_id
       returning id,tree_slug,guest_hash
+    ), campaign_gift as (
+      select g.*,t.title,t.opens_at,t.theme,c.return_wish
+      from gift_result g join wishtree.campaigns c on c.tree_slug=g.tree_slug
+      join wishtree.trees t on t.slug=g.tree_slug
+    ), guest_tree as (
+      insert into wishtree.trees(slug,title,opens_at,theme,kind)
+      select 'tam-'||g.id,'Cây điều ước của '||$4,g.opens_at,g.theme,'guest'
+      from campaign_gift g
+      where not exists(select 1 from wishtree.return_claims r where r.original_gift=g.id)
+      on conflict do nothing returning slug
+    ), returned as (
+      insert into wishtree.gifts(tree_slug,request_id,guest_hash,sender,wish,style,opens_at)
+      select t.slug,g.id,'owner-only',g.title,g.return_wish,1,g.opens_at
+      from campaign_gift g join guest_tree t on t.slug='tam-'||g.id returning id,request_id,tree_slug
     ), claim as (
-      insert into wishtree.return_claims(original_gift,token_hash)
-      select g.id,g.guest_hash from gift_result g join wishtree.campaigns c on c.tree_slug=g.tree_slug
+      insert into wishtree.return_claims(original_gift,token_hash,guest_tree_slug,return_gift_id)
+      select g.id,g.guest_hash,r.tree_slug,r.id from campaign_gift g join returned r on r.request_id=g.id
       on conflict do nothing
+    ), consent as (
+      insert into wishtree.campaign_contacts(gift_id,campaign_slug,email)
+      select g.id,g.tree_slug,$8 from campaign_gift g join returned r on r.request_id=g.id
+      where $8::text is not null on conflict do nothing
     )
-    select g.id,exists(select 1 from wishtree.campaigns c where c.tree_slug=g.tree_slug) as "returnGift"
-    from gift_result g`, [slug,data.requestId,guestHash,name,wish,data.style])
+    select g.id,exists(select 1 from campaign_gift) as "returnGift",
+      (select coalesce(r.guest_tree_slug,'tam-'||c.id)
+       from campaign_gift c left join wishtree.return_claims r on r.original_gift=c.id) as "guestTree"
+    from gift_result g`, [slug,data.requestId,guestHash,name,wish,data.style,location,contact || null,senderSession])
   if (!result.rows[0]) return c.json({error:'not_found_or_conflict'}, 409)
-  const {id,returnGift} = result.rows[0]
-  return c.json(returnGift ? {id,returnGift} : {id},201)
+  const {id,returnGift,guestTree} = result.rows[0]
+  const assigned=await c.env.DB.query<{slot:number|null}>('select scene_slot as slot from wishtree.gifts where id=$1',[id])
+  const slot=assigned.rows[0]?.slot ?? null
+  return c.json(returnGift ? {id,slot,returnGift,guestTree} : {id,slot},201)
 })
 
 api.get('/api/trees/:slug/inbox', async c => {
   const sessionHash = await ownerSessionHash(getCookie(c,cookie))
   if (!sessionHash || !slugPattern.test(c.req.param('slug'))) return c.json({error:'not_found'},404)
+  const after = c.req.query('after') ?? null
+  if (after && !uuid.test(after)) return c.json({error:'validation'},400)
   const result = await c.env.DB.query(
     `select t.opens_at<=now() as open, coalesce((
        select json_agg(gift) from (
-         select id,style from wishtree.gifts where tree_slug=t.slug and hidden_at is null
-         order by created_at,id limit 100
+         select g.id,g.style,coalesce(g.opens_at,t.opens_at) as "opensAt",g.opened_at as "openedAt"
+         from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null
+         and ($3::uuid is null or (g.created_at,g.id) > (
+           select created_at,id from wishtree.gifts where id=$3 and tree_slug=t.slug
+         ))
+         order by g.created_at,g.id limit 50
        ) gift
      ),'[]'::json) as gifts
      from wishtree.trees t join wishtree.accounts a on a.id=t.owner_id
      join wishtree.sessions s on s.account_id=a.id and s.password_version=a.password_version
      where t.slug=$1 and s.token_hash=$2 and s.expires_at>now()`,
-    [c.req.param('slug'),sessionHash])
+    [c.req.param('slug'),sessionHash,after])
   if (!result.rows[0]) return c.json({error:'not_found'},404)
   return c.json(result.rows[0])
 })
@@ -134,17 +182,58 @@ api.post('/api/trees/:slug/gifts/:id/reveal', async c => {
   if (!slugPattern.test(slug) || !uuid.test(id) || (!guestHash && !sessionHash)) {
     return c.json({error:'not_found'}, 404)
   }
-  const result = await c.env.DB.query<{wish: string; sender: string}>(
-    `select g.wish,g.sender from wishtree.gifts g join wishtree.trees t on t.slug=g.tree_slug
-      where g.id=$1 and t.slug=$2 and t.opens_at<=now() and g.hidden_at is null
-      and (g.guest_hash=$3 or exists (
-        select 1 from wishtree.sessions s join wishtree.accounts a
-        on a.id=s.account_id and a.password_version=s.password_version where s.account_id=t.owner_id
-        and s.token_hash=$4 and s.expires_at>now()
-      ))`,
+  const result = await c.env.DB.query<{wish:string;sender:string;canReply:boolean}>(
+    `update wishtree.gifts g set opened_at=coalesce(g.opened_at,now())
+      from wishtree.trees t
+      where t.slug=g.tree_slug and g.id=$1 and t.slug=$2
+      and coalesce(g.opens_at,t.opens_at)<=now() and g.hidden_at is null and t.kind<>'guest'
+      and ((t.owner_id is null and t.kind='personal' and g.guest_hash=$3) or exists (
+        select 1 from wishtree.active_sessions s where s.account_id=t.owner_id and s.token_hash=$4
+      ))
+      returning g.wish,g.sender,
+        (t.kind='personal' and t.owner_id is not null and g.sender_account_id is not null and
+          g.sender_account_id<>t.owner_id and g.reply_to is null and not exists(
+            select 1 from wishtree.gifts response where response.reply_to=g.id
+          )) as "canReply"`,
     [id,slug,guestHash,sessionHash])
   if (!result.rows[0]) return c.json({error:'not_found_or_sealed'}, 404)
-  return c.json(result.rows[0])
+  const {wish,sender,canReply}=result.rows[0]
+  return c.json(canReply ? {wish,sender,canReply} : {wish,sender})
+})
+
+api.post('/api/trees/:slug/gifts/:id/link-sender',async c=>{
+  const session=await ownerSessionHash(getCookie(c,cookie))
+  const {slug,id}=c.req.param()
+  const data=await c.req.json().catch(()=>null)
+  if(!session || !slugPattern.test(slug) || !uuid.test(id) ||
+     typeof data?.guestKey!=='string' || !uuid.test(data.guestKey))return c.json({error:'not_found'},404)
+  const result=await c.env.DB.query(
+    `update wishtree.gifts g set sender_account_id=s.account_id from wishtree.active_sessions s,wishtree.trees t
+     where s.token_hash=$4 and t.slug=g.tree_slug and t.kind='personal'
+     and g.tree_slug=$1 and g.id=$2 and g.guest_hash=$3
+     and (g.sender_account_id is null or g.sender_account_id=s.account_id) returning g.id`,
+    [slug,id,await hash(data.guestKey.toLowerCase()),session])
+  return result.rows[0] ? c.json({ok:true}) : c.json({error:'not_found'},404)
+})
+
+api.post('/api/trees/:slug/gifts/:id/reply',async c=>{
+  const session=await ownerSessionHash(getCookie(c,cookie))
+  const {slug,id}=c.req.param()
+  const data=await c.req.json().catch(()=>null)
+  const wish=typeof data?.wish==='string'?data.wish.trim():''
+  if(!session || !slugPattern.test(slug) || !uuid.test(id))return c.json({error:'not_found'},404)
+  if(!wish || wish.length>300 || ![0,1,2].includes(data.style))return c.json({error:'validation'},400)
+  const result=await c.env.DB.query(
+    `insert into wishtree.gifts(tree_slug,request_id,guest_hash,sender,wish,style,sender_account_id,reply_to)
+     select sender_tree.slug,gen_random_uuid(),'owner-only',a.display_name,$4,$5,a.id,g.id
+     from wishtree.gifts g join wishtree.trees target on target.slug=g.tree_slug
+     join wishtree.active_sessions s on s.account_id=target.owner_id
+     join wishtree.accounts a on a.id=s.account_id
+     join wishtree.trees sender_tree on sender_tree.owner_id=g.sender_account_id and sender_tree.kind='personal'
+     where g.id=$1 and g.tree_slug=$2 and s.token_hash=$3 and target.kind='personal'
+       and g.opened_at is not null and g.hidden_at is null and g.reply_to is null and target.owner_id<>sender_tree.owner_id
+     on conflict(reply_to) do nothing returning id`,[id,slug,session,wish,data.style])
+  return result.rows[0] ? c.json({ok:true},201) : c.json({error:'unavailable'},409)
 })
 
 api.post('/api/trees/:slug/gifts/:id/hide', async c => {
@@ -164,6 +253,42 @@ api.post('/api/trees/:slug/gifts/:id/hide', async c => {
      select actor,id,'hide_wish' from hidden returning id`,[slug,id,sessionHash])
   if (!result.rows[0]) return c.json({error:'not_found'},404)
   return c.json({ok:true})
+})
+
+api.get('/api/trees/:slug/scene',async c=>{
+  const slug=c.req.param('slug')
+  if(!slugPattern.test(slug))return c.json({error:'not_found'},404)
+  const result=await c.env.DB.query(
+    `select coalesce((select json_agg(slot order by slot.s) from (
+       select scene_slot as s,style as v from wishtree.gifts
+       where tree_slug=t.slug and scene_slot is not null and hidden_at is null
+     ) slot),'[]'::json) as gifts
+     from wishtree.trees t where t.slug=$1 and t.kind<>'guest'`,[slug])
+  return result.rows[0] ? c.json(result.rows[0]) : c.json({error:'not_found'},404)
+})
+
+api.post('/api/trees/:slug/settings',async c=>{
+  const session=await ownerSessionHash(getCookie(c,cookie))
+  const slug=c.req.param('slug')
+  const data=await c.req.json().catch(()=>null)
+  const title=typeof data?.title==='string' ? data.title.trim() : ''
+  const opensAt=Date.parse(data?.opensAt ?? '')
+  const backdrop=data?.backdrop ?? 'outdoor'
+  const garland=data?.garland ?? 'gold'
+  const music=data?.music ?? 'gentle'
+  if(!session || !slugPattern.test(slug)) return c.json({error:'not_found'},404)
+  if(!title || title.length>60 || !Number.isFinite(opensAt) || !['christmas','tet'].includes(data.theme) || !['outdoor','lodge','studio'].includes(backdrop) ||
+     !['gold','rainbow','off'].includes(garland) || !['gentle','celebration','off'].includes(music)) {
+    return c.json({error:'validation'},400)
+  }
+  const result=await c.env.DB.query(
+    `update wishtree.trees t set title=$2,theme=$3,backdrop=$6,garland=$7,music=$8,
+       opens_at=case when t.opens_at<=now() then t.opens_at else $4::timestamptz end
+     from wishtree.active_sessions s where s.token_hash=$5 and s.account_id=t.owner_id
+     and t.slug=$1 and t.kind='personal' returning t.opens_at as "opensAt"`,
+    [slug,title,data.theme,new Date(opensAt).toISOString(),session,backdrop,garland,music])
+  if(!result.rows[0])return c.json({error:'not_found'},404)
+  return c.json(result.rows[0])
 })
 
 api.notFound(c => c.json({error:'not_found'}, 404))
