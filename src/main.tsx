@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import gsap from 'gsap'
 import './style.css'
 import { AccountForm, type Account } from './account'
+import { GreetingCard, cardArt, cardMusic, type CardMedia } from './greeting-card'
 import { AdminModeration, WishReport } from './wish-reports'
 import { AdminPrivacy } from './privacy-requests'
 import { AdminOverview, AdminUsers } from './administration'
@@ -129,6 +130,8 @@ function App() {
   const [now, setNow] = useState(Date.now)
   const [modal, setModal] = useState<Modal>(null)
   const [style, setStyle] = useState(0)
+  const [draftMedia,setDraftMedia]=useState<CardMedia>({})
+  const [openedMedia,setOpenedMedia]=useState<CardMedia>({})
   const [anonymous,setAnonymous]=useState(false)
   const composeWish=useRef<HTMLTextAreaElement>(null)
   const [step, setStep] = useState(0)
@@ -315,6 +318,7 @@ function App() {
     name.current = ''
     wish.current = ''
     setAnonymous(false)
+    setDraftMedia({})
     setError('')
     setStyle(0)
     setVerification('')
@@ -350,7 +354,7 @@ function App() {
     try {
       const response = await fetch('/api/trees/' + slug + '/gifts', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:anonymous?undefined:name.current,anonymous,wish:wish.current,style,requestId:requestId.current,guestKey:guestKey.current,turnstileToken:verification,location:campaignLocation,contactConsent:contactAllowed,contactEmail:contactAllowed?contactEmail:undefined})
+        body:JSON.stringify({name:anonymous?undefined:name.current,anonymous,wish:wish.current,style,requestId:requestId.current,guestKey:guestKey.current,turnstileToken:verification,location:campaignLocation,contactConsent:contactAllowed,contactEmail:contactAllowed?contactEmail:undefined,cardArt:draftMedia.art,cardMusic:draftMedia.music})
       })
       if (!response.ok) {
         if(tree.kind==='campaign' && response.status===409)void refresh().catch(()=>{})
@@ -512,6 +516,7 @@ function App() {
     setRevealFromInbox(Boolean(ownedId))
     setRevealStyle(inbox.find(g=>g.id===ownedId)?.style ?? (guestMode?sceneGifts[0]?.v ?? 0:style))
     setReportGift('')
+    setOpenedMedia({})
     setOpenedWish('')
     setOpenedSender('')
     setReplyId('');setReplySent(false)
@@ -531,6 +536,7 @@ function App() {
         if(!response.ok)throw new Error('Chưa thể mở hộp quà này.')
         const data=await response.json()
         setOpenedWish(data.wish)
+        setOpenedMedia({art:data.art,music:data.music,source:data.source ?? (guestMode?data.sender:null)})
         if(ownedId && tree.ownsTree)setReportGift(ownedId)
         setOpenedSender(data.sender)
         if(Number.isInteger(data.style))setRevealStyle(data.style)
@@ -755,6 +761,21 @@ function App() {
               if(composeWish.current){composeWish.current.value=sample;composeWish.current.focus()}
             }}>{sample}</button>)}
           </details>
+          {!visualPreview && <details>
+            <summary>Kèm thiệp ảnh hoặc nhạc</summary>
+            <label>Thiệp ảnh<select value={draftMedia.art ?? ''} onChange={event=>{
+              const art=event.target.value as CardMedia['art']
+              setDraftMedia(current=>({...current,art:art || undefined}))
+            }}><option value="">Không kèm ảnh</option>
+              {Object.entries(cardArt).map(([id,item])=><option key={id} value={id}>{item.label}</option>)}
+            </select></label>
+            <label>Nhạc kèm thiệp<select value={draftMedia.music ?? ''} onChange={event=>{
+              const music=event.target.value as CardMedia['music']
+              setDraftMedia(current=>({...current,music:music || undefined}))
+            }}><option value="">Không kèm nhạc</option>
+              {Object.entries(cardMusic).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            </select></label>
+          </details>}
           <p className="privacy"><LockKeyhole size={14}/> Lời chúc được giữ riêng tư.</p>
           {tree.terms && <details><summary>Điều kiện tham gia</summary><p>{tree.terms}</p>
             {tree.drawOdds && <p>Xác suất rút trúng khi còn quà: {tree.drawOdds/100}% mỗi tài khoản.</p>}</details>}
@@ -825,14 +846,15 @@ function App() {
     </Dialog>}
     {modal === 'reveal'  && <Dialog title={error ? 'Chưa mở được quà' : 'Điều kỳ diệu trong hộp quà'} close={()=>{revealVersion.current++;if(revealFromInbox)void openInbox();else setModal(null)}}>
       {error ? <p role="alert">{error}</p> : <>
-        <GiftErrorBoundary>{model ? <Suspense fallback={giftImage}><GiftModel fallback={giftImage}/></Suspense> : giftImage}</GiftErrorBoundary>
-        <p className="wish">{openedWish || seasons[tree.theme].wish}</p>
-        {!openedWish && <p className="privacy">Lời chúc xem thử</p>}
-        {openedSender && <p className="privacy">Từ {openedSender}</p>}
+        {(model || !openedWish) && <GiftErrorBoundary>{model ? <Suspense fallback={giftImage}><GiftModel fallback={giftImage}/></Suspense> : giftImage}</GiftErrorBoundary>}
+        <GreetingCard wish={openedWish || seasons[tree.theme].wish} sender={openedSender}
+          media={openedMedia} theme={tree.theme} sample={!openedWish}/>
         {replyId && <button className="secondary" onClick={()=>setModal('reply')}>Gửi quà hồi đáp</button>}
         {replySent && <p role="status">Đã gửi quà hồi đáp.</p>}
         {reportGift && <WishReport key={reportGift} slug={slug} id={reportGift}/>}
-        {voucher && <div className="voucher" data-winner={voucher.mode==='draw'} role="status"><strong>{voucher.mode==='draw' ? 'Bạn đã trúng quà · ' : ''}{voucher.label}</strong>
+        {voucher && <div className="voucher" data-winner={voucher.mode==='draw'} role="status">
+          <span className="voucher-category">{voucher.mode==='draw' ? 'Bạn đã trúng quà' : 'Voucher quà tặng'}</span>
+          <strong>{voucher.label}</strong>
           <p>{voucher.redeemed ? 'Voucher đã đổi' : 'Mã đổi: '+voucher.code}</p>
         </div>}
         <div className="dialog-actions">
@@ -841,7 +863,7 @@ function App() {
         </div>
         <div className="dialog-actions">
           <button className="secondary" onClick={playReveal}>Xem lại hiệu ứng</button>
-          <button className="secondary" aria-pressed={model} onClick={()=>setModel(!model)}>{model?'Xem ảnh hộp quà':'Xem hộp quà 3D'}</button>
+          <button className="secondary" aria-pressed={model} onClick={()=>setModel(!model)}>{model?'Đóng hộp quà 3D':'Xem hộp quà 3D'}</button>
         </div>
       </>}
     </Dialog>}

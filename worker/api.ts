@@ -129,6 +129,10 @@ api.post('/api/trees/:slug/gifts', async c => {
       typeof data.requestId !== 'string' || !uuid.test(data.requestId) ||
       typeof data.guestKey !== 'string' || !uuid.test(data.guestKey) ||
       !validGiftStyle(data.style)) return c.json({error:'validation'}, 400)
+  const art=data.cardArt ?? null
+  const music=data.cardMusic ?? null
+  if((art!==null && !['gold','forest','tet'].includes(art)) || (music!==null && !['gentle','celebration'].includes(music)))
+    return c.json({error:'validation'},400)
   const anonymous=data.anonymous===true
   const name=anonymous?'Ẩn danh':data.name.trim()
   const wish = data.wish.trim()
@@ -154,8 +158,8 @@ api.post('/api/trees/:slug/gifts', async c => {
   const location = typeof data.location === 'string' && uuid.test(data.location) ? data.location : null
   const result = await c.env.DB.query<{id:string;returnGift:boolean;guestTree:string|null}>(
     `with gift_result as (
-      insert into wishtree.gifts as gift (tree_slug,request_id,guest_hash,sender,wish,style,location_id,sender_account_id,anonymous)
-      select t.slug,$2,$3,$4,$5,$6,l.id,session.account_id,$10 from wishtree.trees t
+      insert into wishtree.gifts as gift (tree_slug,request_id,guest_hash,sender,wish,style,location_id,sender_account_id,anonymous,card_art,card_music)
+      select t.slug,$2,$3,$4,$5,$6,l.id,session.account_id,$10,$11,$12 from wishtree.trees t
       left join wishtree.active_sessions session on session.token_hash=$9
       left join wishtree.campaign_locations l on l.id=$7 and l.campaign_slug=t.slug
       where t.slug=$1 and t.kind<>'guest' and (
@@ -168,6 +172,8 @@ api.post('/api/trees/:slug/gifts', async c => {
         where gift.guest_hash=excluded.guest_hash and gift.sender=excluded.sender
         and gift.wish=excluded.wish and gift.style=excluded.style and gift.anonymous=excluded.anonymous
         and gift.location_id is not distinct from excluded.location_id
+        and gift.card_art is not distinct from excluded.card_art
+        and gift.card_music is not distinct from excluded.card_music
       returning id,tree_slug,guest_hash
     ), campaign_gift as (
       select g.*,t.title,t.opens_at,t.theme,c.return_wish
@@ -195,7 +201,7 @@ api.post('/api/trees/:slug/gifts', async c => {
     select g.id,exists(select 1 from campaign_gift) as "returnGift",
       (select coalesce(r.guest_tree_slug,'tam-'||c.id)
        from campaign_gift c left join wishtree.return_claims r on r.original_gift=c.id) as "guestTree"
-    from gift_result g`, [slug,data.requestId,guestHash,name,wish,data.style,location,contact || null,senderSession,anonymous])
+    from gift_result g`, [slug,data.requestId,guestHash,name,wish,data.style,location,contact || null,senderSession,anonymous,art,music])
   if (!result.rows[0]) return c.json({error:'not_found_or_conflict'}, 409)
   const {id,returnGift,guestTree} = result.rows[0]
   const assigned=await c.env.DB.query<{slot:number|null}>('select scene_slot as slot from wishtree.gifts where id=$1',[id])
@@ -272,7 +278,7 @@ api.post('/api/trees/:slug/gifts/:id/reveal', async c => {
   if (!slugPattern.test(slug) || !uuid.test(id) || (!guestHash && !sessionHash)) {
     return c.json({error:'not_found'}, 404)
   }
-  const result = await c.env.DB.query<{wish:string;sender:string;style:number;slot:number|null;canReply:boolean}>(
+  const result = await c.env.DB.query<{wish:string;sender:string;style:number;slot:number|null;canReply:boolean;art:string|null;music:string|null;source:string}>(
     `update wishtree.gifts g set opened_at=coalesce(g.opened_at,now())
       from wishtree.trees t
       where t.slug=g.tree_slug and g.id=$1 and t.slug=$2
@@ -280,15 +286,25 @@ api.post('/api/trees/:slug/gifts/:id/reveal', async c => {
       and ((t.owner_id is null and t.kind='personal' and g.guest_hash=$3) or exists (
         select 1 from wishtree.active_sessions s where s.account_id=t.owner_id and s.token_hash=$4
       ))
-      returning g.wish,g.sender,g.style,g.scene_slot as slot,
+      returning g.wish,g.sender,g.style,g.scene_slot as slot,g.card_art as art,g.card_music as music,
+        coalesce(
+          (select coalesce(nullif(c.brand_name,''),source.title) from wishtree.return_claims r
+           join wishtree.gifts original on original.id=r.original_gift
+           join wishtree.trees source on source.slug=original.tree_slug
+           left join wishtree.campaigns c on c.tree_slug=source.slug where r.return_gift_id=g.id),
+          (select source.title from wishtree.gifts original join wishtree.trees source on source.slug=original.tree_slug
+           where original.id=g.reply_to),
+          (select label from wishtree.campaign_locations where id=g.location_id),
+          'Lời chúc gửi trực tiếp'
+        ) as source,
         (t.kind='personal' and not g.anonymous and t.owner_id is not null and g.sender_account_id is not null and
           g.sender_account_id<>t.owner_id and g.reply_to is null and not exists(
             select 1 from wishtree.gifts response where response.reply_to=g.id
           )) as "canReply"`,
     [id,slug,guestHash,sessionHash])
   if (!result.rows[0]) return c.json({error:'not_found_or_sealed'}, 404)
-  const {wish,sender,canReply,style,slot}=result.rows[0]
-  return c.json({wish,sender,...(canReply?{canReply}:{}),...(c.req.query('scene')==='1'?{style,slot}:{})})
+  const {wish,sender,canReply,style,slot,art,music,source}=result.rows[0]
+  return c.json({wish,sender,...(canReply?{canReply}:{}),...(c.req.query('scene')==='1'?{style,slot,art,music,source}:{})})
 })
 
 api.post('/api/trees/:slug/gifts/:id/link-sender',async c=>{
