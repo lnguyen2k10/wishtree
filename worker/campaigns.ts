@@ -38,6 +38,40 @@ routes.get('/api/campaigns', async c => {
   return c.json(result.rows)
 })
 
+routes.get('/api/campaigns/:slug/report', async c=>{
+  const slug=c.req.param('slug')
+  const session=await ownerSessionHash(getCookie(c,cookie))
+  if(!session || !validCampaign(slug))return c.json({error:'not_found'},404)
+  const result=await c.env.DB.query(
+    `with owned as (
+       select t.slug from wishtree.trees t join wishtree.active_sessions s on s.account_id=t.owner_id
+       where t.slug=$1 and t.kind='campaign' and s.token_hash=$2
+     ), per_location as (
+       select g.location_id,count(*)::int as sent,count(r.claimed_at)::int as claimed,
+         count(returned.opened_at)::int as opened,count(v.allocated_at)::int as allocated,
+         count(v.redeemed_at)::int as redeemed
+       from owned join wishtree.gifts g on g.tree_slug=owned.slug
+       left join wishtree.return_claims r on r.original_gift=g.id
+       left join wishtree.gifts returned on returned.id=r.return_gift_id
+       left join wishtree.vouchers v on v.allocated_gift=returned.id and v.campaign_slug=owned.slug
+       group by g.location_id
+     ), report as (
+       select l.id,l.label,l.visits::int as visits,coalesce(p.sent,0) as sent,coalesce(p.claimed,0) as claimed,
+         coalesce(p.opened,0) as opened,coalesce(p.allocated,0) as allocated,coalesce(p.redeemed,0) as redeemed
+       from owned join wishtree.campaign_locations l on l.campaign_slug=owned.slug
+       left join per_location p on p.location_id=l.id
+       union all
+       select null,'Không qua QR',null,p.sent,p.claimed,p.opened,p.allocated,p.redeemed
+       from per_location p where p.location_id is null
+     )
+     select owned.slug,
+       (select coalesce(sum(visits),0)::int from report) as "qrVisits",
+       (select coalesce(sum(sent),0)::int from report where id is not null) as "qrSent",
+       (select coalesce(json_agg(report order by label,id),'[]'::json) from report) as rows
+     from owned`,[slug,session])
+  return result.rows[0] ? c.json(result.rows[0]) : c.json({error:'not_found'},404)
+})
+
 routes.post('/api/campaigns', async c => {
   const sessionHash = await ownerSessionHash(getCookie(c,cookie))
   if (!sessionHash) return c.json({error:'unauthorized'},401)

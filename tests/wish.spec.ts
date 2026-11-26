@@ -211,6 +211,11 @@ test('store QR attributes visits and wishes to the correct campaign',async ({pla
     expect(await (await owner.get('/api/campaigns/'+slug+'/locations')).json()).toEqual({
       slug,locations:[{id,label:'Chi nhánh 1',visits:1,gifts:1}]
     })
+    const reportPath='/api/campaigns/'+slug+'/report'
+    expect((await request.get(reportPath)).status()).toBe(404)
+    expect(await (await owner.get(reportPath)).json()).toEqual({
+      slug,qrVisits:1,qrSent:1,rows:[{id,label:'Chi nhánh 1',visits:1,sent:1,claimed:0,opened:0,allocated:0,redeemed:0}]
+    })
     expect((await owner.post('/api/campaigns',{data:{...config,slug,title:'Cây chi nhánh',opensAt:'2028-01-01T00:00:00Z'}})).status()).toBe(200)
     const renamed=await (await request.get('/api/trees/'+slug)).json()
     expect(renamed.title).toBe('Cây chi nhánh')
@@ -265,6 +270,9 @@ test('voucher stock is allocated and redeemed once across concurrent requests',a
     const redeemed=await Promise.all([0,1].map(()=>brand.post(merchant+'/redeem',{data:{code:'TEST_VOUCHER_1'}})))
     expect(redeemed.map(response=>response.status()).sort()).toEqual([200,409])
     expect((await (await winner.user.post(winner.voucherPath)).json()).voucher.redeemed).toBe(true)
+    expect((await (await brand.get('/api/campaigns/'+slug+'/report')).json()).rows).toEqual([
+      {id:null,label:'Không qua QR',visits:null,sent:2,claimed:2,opened:2,allocated:1,redeemed:1}
+    ])
   }finally{await Promise.all([brand,first,second].map(context=>context.dispose()))}
 })
 
@@ -330,6 +338,11 @@ test('a guest sends to a real personal tree and the owner opens the same gift af
   await expect(page.getByText('Chủ cây · Chủ Wonderland')).toBeVisible()
   await page.getByRole('button',{name:'Quà của tôi'}).click()
   await expect(page.getByRole('button',{name:/Quà 1 · Xanh thông/})).toBeDisabled()
+  const status=page.getByRole('combobox',{name:'Trạng thái quà'})
+  await status.selectOption('ready')
+  await expect(page.getByText('Chưa có hộp quà nào.')).toBeVisible()
+  await status.selectOption('locked')
+  await expect(page.getByRole('button',{name:/Quà 1 · Xanh thông/})).toBeDisabled()
   const settings=await page.request.post('/api/trees/'+slug+'/settings',{headers,data:{
     title:'Wonderland của tôi',theme:'christmas',opensAt:new Date(Date.now()-1000).toISOString(),
     backdrop:'lodge',garland:'rainbow',music:'celebration'
@@ -343,6 +356,7 @@ test('a guest sends to a real personal tree and the owner opens the same gift af
   await expect(page.getByText('Chúc chủ Wonderland một mùa lễ bình an.')).toBeVisible()
   await page.reload()
   await page.getByRole('button',{name:'Quà của tôi'}).click()
+  await status.selectOption('opened')
   await expect(page.getByRole('button',{name:/Quà 1 · Xanh thông · Đã mở/})).toBeVisible()
 })
 
@@ -450,4 +464,9 @@ test('campaign owners can download a store QR as PDF',async ({page})=>{
   const download=page.waitForEvent('download')
   await page.getByRole('button',{name:'Tải QR PDF'}).click()
   expect((await download).suggestedFilename()).toBe('wishtree-qr.pdf')
+  await page.getByRole('button',{name:'Báo cáo',exact:true}).click()
+  await expect(page.getByRole('rowheader',{name:'Quầy một'})).toBeVisible()
+  const exportReport=page.waitForEvent('download')
+  await page.getByRole('button',{name:'Tải báo cáo CSV'}).click()
+  expect((await exportReport).suggestedFilename()).toBe('wishtree-'+slug+'-bao-cao.csv')
 })

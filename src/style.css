@@ -272,3 +272,8 @@ dialog.flow-panel[open]{animation:flow-enter .24s ease-out}
 .account-world img{display:block;width:100%;height:auto;max-height:210px;object-fit:cover;border-radius:14px}
 form label.check-field,dialog>label.check-field{display:flex;align-items:center;gap:8px}
 .check-field input[type="checkbox"]{width:auto;min-height:0;accent-color:var(--gold)}
+
+.campaign-report-table{overflow:auto;margin:12px 0;border:1px solid var(--line);border-radius:10px}
+.campaign-report-table table{width:100%;border-collapse:collapse;font-size:.9rem}
+.campaign-report-table :is(th,td){padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.campaign-report-table tbody tr:last-child :is(th,td){border-bottom:0}

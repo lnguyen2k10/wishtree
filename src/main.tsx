@@ -51,6 +51,7 @@ type Tree = {
   logoUrl?:string|null; terms?:string|null; drawOdds?:number|null; sceneGifts?:SceneGift[]
   backdrop:Backdrop; garland:Garland; music:Music; size?:TreeSize; photo?:string|null; backgroundVersion?:string|null
 }
+type InboxState='all'|'locked'|'ready'|'opened'
 type InboxGift={id:string;style:number;opensAt:string;openedAt:string|null}
 type Voucher={label:string;code:string;redeemed:boolean;mode:'fixed'|'draw'}
 type Modal = 'send' | 'share' | 'sent' | 'reveal' | 'account' | 'inbox' | 'campaigns' | 'settings' | 'reply' | null
@@ -95,6 +96,8 @@ function App() {
   const [verification,setVerification] = useState('')
   const [verificationAttempt,setVerificationAttempt] = useState(0)
   const verificationError = useCallback(()=>setError('Chưa tải được xác minh chống spam. Hãy thử lại.'),[])
+  const inboxRequest=useRef(0)
+  const [inboxState,setInboxState]=useState<InboxState>('all')
   const [inbox,setInbox] = useState<InboxGift[]>([])
   const [moreInbox,setMoreInbox]=useState(false)
   const [loadingInbox,setLoadingInbox]=useState(false)
@@ -391,20 +394,24 @@ function App() {
     catch { setError('Chưa tạo được mã QR. Bạn vẫn có thể sao chép liên kết.') }
   }
 
-  async function openInbox(after?:string) {
+  async function openInbox(after?:string,state=inboxState) {
+    const version=++inboxRequest.current
     setError('')
-    if(!after)setInbox([])
+    if(!after){setInbox([]);setMoreInbox(false)}
     setModal('inbox')
     if(visualPreview){setInbox(demoGifts.map(g=>({...g,opensAt:new Date(0).toISOString(),openedAt:null})));return}
     setLoadingInbox(true)
     try {
-      const response=await fetch('/api/trees/'+slug+'/inbox'+(after?'?after='+after:''))
+      const query=new URLSearchParams({state})
+      if(after)query.set('after',after)
+      const response=await fetch('/api/trees/'+slug+'/inbox?'+query)
       if(!response.ok)throw new Error()
       const result=await response.json()
+      if(version!==inboxRequest.current)return
       setInbox(current=>after ? [...current,...result.gifts] : result.gifts)
       setMoreInbox(result.gifts.length===50)
-    } catch {setError('Chưa tải được hộp quà.')}
-    finally{setLoadingInbox(false)}
+    } catch {if(version===inboxRequest.current)setError('Chưa tải được hộp quà.')}
+    finally{if(version===inboxRequest.current)setLoadingInbox(false)}
   }
 
   async function openBranch(parcel:SceneParcel){
@@ -632,6 +639,16 @@ function App() {
       {error && <p role="status">{error}</p>}
     </Dialog>}
     {modal === 'inbox' && <Dialog flow title="Quà trên cây của tôi" close={() => setModal(null)}>
+      {!visualPreview && <label>Trạng thái quà<select value={inboxState} disabled={loadingInbox} onChange={event=>{
+        const next=event.target.value as InboxState
+        setInboxState(next)
+        void openInbox(undefined,next)
+      }}>
+        <option value="all">Tất cả</option>
+        <option value="locked">Chưa đến giờ</option>
+        <option value="ready">Có thể mở</option>
+        <option value="opened">Đã mở</option>
+      </select></label>}
       {error ? <p role="alert">{error}</p> : inbox.length === 0 ? <p role="status">{loadingInbox?'Đang tải hộp quà…':'Chưa có hộp quà nào.'}</p> :
         <ol className="inbox">{inbox.map((gift,index)=><li key={gift.id}>
           <button className="secondary" disabled={openingGift || Date.parse(gift.opensAt)>now+offset} onClick={()=>void reveal(false,gift.id)}>

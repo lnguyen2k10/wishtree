@@ -1,3 +1,4 @@
+import { CampaignReport } from './campaign-report'
 import { createQrPdf } from './qr-pdf'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -10,7 +11,7 @@ type Campaign = {
   brandName:string;brandColor:string;logoUrl:string|null;terms:string;vouchersEnabled:boolean
   gifts:number;claimed:number;opened:number;hidden:number
 }
-const campaignPanels = {settings:'Thiết lập',locations:'Điểm bán',stock:'Kho quà',contacts:'Liên hệ'} as const
+const campaignPanels = {settings:'Thiết lập',locations:'Điểm bán',stock:'Kho quà',contacts:'Liên hệ',report:'Báo cáo'} as const
 type CampaignPanel=keyof typeof campaignPanels
 type Location = {id:string;label:string;visits:number;gifts:number}
 type Inventory = {enabled:boolean;stock:number;allocated:number;redeemed:number;approvalAvailable:boolean; drawAvailable:boolean; mode:'fixed'|'draw'; odds:number}
@@ -89,11 +90,12 @@ export function Campaigns() {
       {error && <p role="alert">{error}</p>}
       <button className="primary" disabled={busy}>{busy?'Đang lưu…':active?'Lưu chiến dịch':'Tạo chiến dịch'}</button>
     </form>}
-    {active && panel!=='settings' && <CampaignTools key={active.slug} slug={active.slug} panel={panel}/>}
+    {active && panel==='report' && <CampaignReport key={active.slug} slug={active.slug}/>}
+    {active && panel!=='settings' && panel!=='report' && <CampaignTools key={active.slug} slug={active.slug} panel={panel}/>}
   </>
 }
 
-function CampaignTools({slug,panel}:{slug:string;panel:Exclude<CampaignPanel,'settings'>}) {
+function CampaignTools({slug,panel}:{slug:string;panel:Exclude<CampaignPanel,'settings'|'report'>}) {
   const [locations,setLocations]=useState<Location[]>([])
   const [inventory,setInventory]=useState<Inventory|null>(null)
   const [qr,setQr]=useState<{label:string;image:string;link:string}|null>(null)

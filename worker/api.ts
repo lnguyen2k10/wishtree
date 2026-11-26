@@ -188,6 +188,8 @@ api.get('/api/trees/:slug/inbox', async c => {
   const sessionHash = await ownerSessionHash(getCookie(c,cookie))
   if (!sessionHash || !slugPattern.test(c.req.param('slug'))) return c.json({error:'not_found'},404)
   const after = c.req.query('after') ?? null
+  const state=c.req.query('state') ?? 'all'
+  if(!['all','locked','ready','opened'].includes(state))return c.json({error:'validation'},400)
   const slotValue=c.req.query('slot')
   if(slotValue!==undefined && (!/^\d{1,3}$/.test(slotValue) || after))return c.json({error:'validation'},400)
   const slot=slotValue===undefined?null:Number(slotValue)
@@ -198,6 +200,10 @@ api.get('/api/trees/:slug/inbox', async c => {
          select g.id,g.style,coalesce(g.opens_at,t.opens_at) as "opensAt",g.opened_at as "openedAt"
          from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null
          and ($4::integer is null or g.scene_slot=$4)
+         and ($5='all'
+           or ($5='locked' and coalesce(g.opens_at,t.opens_at)>now())
+           or ($5='ready' and g.opened_at is null and coalesce(g.opens_at,t.opens_at)<=now())
+           or ($5='opened' and g.opened_at is not null))
          and ($3::uuid is null or (g.created_at,g.id) > (
            select created_at,id from wishtree.gifts where id=$3 and tree_slug=t.slug
          ))
@@ -207,7 +213,7 @@ api.get('/api/trees/:slug/inbox', async c => {
      from wishtree.trees t join wishtree.accounts a on a.id=t.owner_id
      join wishtree.sessions s on s.account_id=a.id and s.password_version=a.password_version
      where t.slug=$1 and s.token_hash=$2 and s.expires_at>now()`,
-    [c.req.param('slug'),sessionHash,after,slot])
+    [c.req.param('slug'),sessionHash,after,slot,state])
   if (!result.rows[0]) return c.json({error:'not_found'},404)
   return c.json(result.rows[0])
 })
