@@ -283,9 +283,11 @@ api.post('/api/trees/:slug/settings',async c=>{
   }
   const result=await c.env.DB.query(
     `update wishtree.trees t set title=$2,theme=$3,backdrop=$6,garland=$7,music=$8,
-       opens_at=case when t.opens_at<=now() then t.opens_at else $4::timestamptz end
+       opens_at=case when t.opens_at<=now() or (t.kind='campaign' and exists(
+         select 1 from wishtree.gifts g where g.tree_slug=t.slug
+       )) then t.opens_at else $4::timestamptz end
      from wishtree.active_sessions s where s.token_hash=$5 and s.account_id=t.owner_id
-     and t.slug=$1 and t.kind='personal' returning t.opens_at as "opensAt"`,
+     and t.slug=$1 and t.kind in ('personal','campaign') returning t.opens_at as "opensAt"`,
     [slug,title,data.theme,new Date(opensAt).toISOString(),session,backdrop,garland,music])
   if(!result.rows[0])return c.json({error:'not_found'},404)
   return c.json(result.rows[0])

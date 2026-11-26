@@ -1,18 +1,21 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Gift, Sparkles, Share2, Volume2, VolumeX, X, TreePine, Check, LockKeyhole, ScanLine, UserRound } from 'lucide-react'
+import { Building2, Gift, Sparkles, Share2, Volume2, VolumeX, X, TreePine, Check, LockKeyhole, ScanLine, UserRound } from 'lucide-react'
 import QRCode from 'qrcode'
 import gsap from 'gsap'
 import './style.css'
 import { AccountForm, type Account } from './account'
 import { Campaigns, claimReturns, pendingReturns, rememberReturn } from './campaign'
 import { Turnstile } from './turnstile'
-import { TreeSettings, type Backdrop, type Garland, type Music, type Theme } from './tree-settings'
+import { TreeSettings, type Decoration, type Backdrop, type Garland, type Music, type Theme } from './tree-settings'
 import { startTreeMusic } from './tree-music'
 import { downloadKeepsake } from './keepsake'
 import type { SceneGift } from './scene-slots'
 import { linkOutgoingWishes, rememberSent } from './outgoing-wishes'
+import { LayeredScene } from './layered-scene'
+import { seasons, wraps } from './scene-catalog'
+import { previewGifts, savePreviewGift, type PreviewGift } from './preview-gifts'
 import { contactReceipts, keepContactReceipt, withdrawContacts } from './contact-receipts'
 
 const ChristmasScene = lazy(()=>import('./christmas-scene'))
@@ -37,7 +40,8 @@ const slug = location.pathname.match(/^\/cay\/([a-z0-9_-]+)\/?$/)?.[1] ?? 'giang
 const visualPreview = import.meta.env.VITE_VISUAL_PREVIEW === '1'
 const guestMode=slug.startsWith('tam-') && !visualPreview
 const campaignLocation=new URLSearchParams(location.search).get('diem')
-const giftStyles = ['Nhung đỏ', 'Vàng ánh kim', 'Xanh thông']
+const giftStyles = wraps.map(wrap=>wrap.name)
+const demoCampaign=visualPreview && slug==='thuong-hieu-demo'
 type Tree = {
   title:string; opensAt:string; now:string; giftCount:number; theme:Theme; ownsTree?:boolean; kind?:string
   turnstileSiteKey?:string; ownerName?:string|null; brandName?:string|null; brandColor?:string|null
@@ -47,17 +51,34 @@ type Tree = {
 type InboxGift={id:string;style:number;opensAt:string;openedAt:string|null}
 type Voucher={label:string;code:string;redeemed:boolean;mode:'fixed'|'draw'}
 type Modal = 'send' | 'share' | 'sent' | 'reveal' | 'account' | 'inbox' | 'campaigns' | 'settings' | 'reply' | null
+const previewDecorationKey='wishtree-preview-decoration:'+slug
 const fallback: Tree = {
-  title:slug==='tet'?'Cây mai đón Tết':'Cây Giáng sinh cộng đồng',
+  title:slug==='tet'?'Cây mai đón Tết':demoCampaign?'Cây quà mùa lễ':'Cây Giáng sinh cộng đồng',
+  ...(demoCampaign?{kind:'campaign',brandName:'Chiến dịch mẫu WishTree'}:{}),
   opensAt:slug==='tet'?'2027-02-05T17:00:00Z':'2026-12-24T13:00:00Z',
   now:new Date().toISOString(),giftCount:0,theme:slug==='tet'?'tet':'christmas',
   backdrop:'outdoor',garland:'gold',music:'gentle'
 }
 
-function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+function initialTree():Tree {
+  if(!visualPreview)return fallback
+  try{
+    const saved=JSON.parse(localStorage.getItem(previewDecorationKey) ?? 'null')
+    if(saved && typeof saved.title==='string' && typeof saved.opensAt==='string' &&
+       Object.hasOwn(seasons,saved.theme) && ['outdoor','lodge','studio'].includes(saved.backdrop) &&
+       ['gold','rainbow','off'].includes(saved.garland) && ['gentle','celebration','off'].includes(saved.music) &&
+       Number.isFinite(Date.parse(saved.opensAt))){
+      return {...fallback,title:saved.title,opensAt:saved.opensAt,theme:saved.theme,
+        backdrop:saved.backdrop,garland:saved.garland,music:saved.music}
+    }
+  }catch{}
+  return fallback
+}
+
+function Dialog({ title, children, close, flow }: { title: string; children: ReactNode; close: () => void; flow?:boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
-  return <dialog ref={ref} aria-labelledby="dialog-title" onCancel={event => {event.preventDefault(); close()}}>
+  return <dialog ref={ref} className={flow?'flow-panel':undefined} aria-labelledby="dialog-title" onCancel={event => {event.preventDefault(); close()}}>
     <button className="icon close" aria-label="Đóng" onClick={close}><X size={20}/></button>
     <h2 id="dialog-title">{title}</h2>{children}
   </dialog>
@@ -71,6 +92,9 @@ function App() {
   const verificationError = useCallback(()=>setError('Chưa tải được xác minh chống spam. Hãy thử lại.'),[])
   const [inbox,setInbox] = useState<InboxGift[]>([])
   const [moreInbox,setMoreInbox]=useState(false)
+  const [loadingInbox,setLoadingInbox]=useState(false)
+  const [openingGift,setOpeningGift]=useState(false)
+  const revealVersion=useRef(0)
   const [voucher,setVoucher]=useState<Voucher|null>(null)
   const [guestTree,setGuestTree]=useState('')
   const [contactAllowed,setContactAllowed]=useState(false)
@@ -79,13 +103,14 @@ function App() {
   const [revocable,setRevocable]=useState(()=>contactReceipts(slug).length)
   const [withdrawing,setWithdrawing]=useState(false)
   const [treeIssue,setTreeIssue]=useState('')
-  const [sceneGifts,setSceneGifts]=useState<SceneGift[]>([])
+  const [demoGifts,setDemoGifts]=useState<PreviewGift[]>(()=>visualPreview?previewGifts(slug):[])
+  const [sceneGifts,setSceneGifts]=useState<SceneGift[]>(()=>visualPreview?previewGifts(slug).map(g=>({s:g.slot,v:g.style})):[])
   const [landing,setLanding]=useState<number|null>(null)
   const [landed,setLanded]=useState(true)
   const [anchorCount,setAnchorCount]=useState(0)
   const musicStop=useRef<(()=>void)|null>(null)
   const guest=pendingReturns().find(item=>item.guestTree===slug)
-  const [tree, setTree] = useState<Tree>(fallback)
+  const [tree, setTree] = useState<Tree>(initialTree)
   const [offset, setOffset] = useState(0)
   const [now, setNow] = useState(Date.now)
   const [modal, setModal] = useState<Modal>(null)
@@ -98,15 +123,21 @@ function App() {
   const [copied, setCopied] = useState(false)
   const [model,setModel] = useState(false)
   const [sceneReady,setSceneReady] = useState(false)
-  const [sceneMode,setSceneMode] = useState(true)
+  const [sceneMode,setSceneMode] = useState(false)
+  const [layerCount,setLayerCount]=useState(0)
+  const [draftDecor,setDraftDecor]=useState<Decoration|null>(null)
   const [sent,setSent] = useState(0)
   const [sendingAnimation,setSendingAnimation] = useState<'demo'|'live'|null>(null)
+  const displayDecor=draftDecor ?? tree
+  const giftCount=visualPreview?demoGifts.length:tree.giftCount
   const [countdownFrame,setCountdownFrame] = useState(3)
   const markSceneReady = useCallback((count:number)=>{setSceneReady(true);setAnchorCount(count)},[])
   const markSceneFailed = useCallback(()=>setSceneReady(false),[])
   const [phase, setPhase] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [openedWish, setOpenedWish] = useState('')
+  const [revealFromInbox,setRevealFromInbox]=useState(false)
+  const [revealStyle,setRevealStyle]=useState(0)
   const [openedSender,setOpenedSender]=useState('')
   const [replyId,setReplyId]=useState('')
   const [replySent,setReplySent]=useState(false)
@@ -126,6 +157,7 @@ function App() {
     setOffset(Date.parse(result.now)-Date.now())
     setTreeIssue('')
     if(guestMode) setSceneGifts(result.sceneGifts ?? [])
+    return result
   }
 
   async function refreshScene(signal?:AbortSignal) {
@@ -136,7 +168,9 @@ function App() {
   useEffect(() => {
     const controller = new AbortController()
     if (!visualPreview) {
-      refresh(controller.signal).catch(error => {if(!controller.signal.aborted)setTreeIssue(error.message)})
+      refresh(controller.signal).then(result=>{
+        if(result.ownsTree && new URLSearchParams(location.search).get('trangtri')==='1')setModal('settings')
+      }).catch(error => {if(!controller.signal.aborted)setTreeIssue(error.message)})
       if(!guestMode)void refreshScene(controller.signal).catch(()=>{})
       fetch('/api/account/me',{signal:controller.signal}).then(async response=>{
         if (!response.ok) return
@@ -172,7 +206,7 @@ function App() {
 
   function toggleMusic(){
     if(muted){
-      try{musicStop.current=startTreeMusic(tree.theme,tree.music)}catch{}
+      try{musicStop.current=startTreeMusic(displayDecor.theme,displayDecor.music)}catch{}
     }else{
       musicStop.current?.()
       musicStop.current=null
@@ -211,13 +245,23 @@ function App() {
     const timer=window.setTimeout(()=>{
       setSendingAnimation(null)
       setLanding(null)
-      if (sendingAnimation==='live') setModal('sent')
+      setModal('sent')
     }, 1400)
     return ()=>window.clearTimeout(timer)
   },[sendingAnimation])
 
   const seconds = Math.max(0, Math.ceil((Date.parse(tree.opensAt) - now - offset) / 1000))
   const time = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+
+  function cancelDecoration(){
+    if(sceneMode && draftDecor?.theme && draftDecor.theme!==tree.theme)setSceneReady(false)
+    if(draftDecor && !muted){
+      musicStop.current?.()
+      try{musicStop.current=startTreeMusic(tree.theme,tree.music)}catch{}
+    }
+    setDraftDecor(null)
+    setModal(null)
+  }
 
   function openSend() {
     requestId.current = crypto.randomUUID()
@@ -244,6 +288,15 @@ function App() {
       setStep(1)
       return
     }
+    if(visualPreview){
+      if(demoGifts.length>=1000){setError('Cây xem thử đã đủ 1.000 hộp.');return}
+      const example={id:requestId.current,style,slot:demoGifts.length,wish:demoCampaign?'Cảm ơn bạn đã ghé thăm cây. Chúc bạn một mùa lễ rực rỡ!':wish.current,sender:demoCampaign?'Chiến dịch mẫu WishTree':name.current}
+      savePreviewGift(slug,example)
+      setDemoGifts(current=>[...current,example])
+      setSceneGifts(current=>[...current,{s:example.slot,v:style}])
+      finishSend(example.slot,'demo')
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -261,7 +314,7 @@ function App() {
         rememberReturn({id,guestKey:guestKey.current,guestTree:temporary})
         setGuestTree(account ? '' : temporary)
         setReturns(pendingReturns().length)
-        if (account) setReturns(await claimReturns())
+        if (account) void claimReturns().then(setReturns)
       }
       if(contactAllowed && contactEmail && returnGift){
         keepContactReceipt(slug,{id,guestKey:guestKey.current})
@@ -271,14 +324,18 @@ function App() {
       void refresh().catch(() => {})
       if(typeof slot==='number')setSceneGifts(current=>current.some(gift=>gift.s===slot) ? current : [...current,{s:slot,v:style}])
       void refreshScene().catch(()=>{})
-      if (typeof slot==='number' && sceneReady && sceneMode && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        setModal(null)
-        setLanding(slot)
-        setSent(current=>current+1)
-        setSendingAnimation('live')
-      } else setModal('sent')
+      finishSend(slot,'live')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Mất kết nối. Vui lòng thử lại.') }
     finally { setBusy(false); setVerification(''); setVerificationAttempt(current=>current+1) }
+  }
+
+  function finishSend(slot:number|null,mode:'demo'|'live'){
+    if(typeof slot==='number' && (layerCount>slot || (sceneReady && sceneMode)) && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+      setModal(null)
+      setLanding(slot)
+      setSent(current=>current+1)
+      setSendingAnimation(mode)
+    }else setModal('sent')
   }
 
   async function revokeContacts(){
@@ -303,6 +360,8 @@ function App() {
     setError('')
     if(!after)setInbox([])
     setModal('inbox')
+    if(visualPreview){setInbox(demoGifts.map(g=>({...g,opensAt:new Date(0).toISOString(),openedAt:null})));return}
+    setLoadingInbox(true)
     try {
       const response=await fetch('/api/trees/'+slug+'/inbox'+(after?'?after='+after:''))
       if(!response.ok)throw new Error()
@@ -310,15 +369,24 @@ function App() {
       setInbox(current=>after ? [...current,...result.gifts] : result.gifts)
       setMoreInbox(result.gifts.length===50)
     } catch {setError('Chưa tải được hộp quà.')}
+    finally{setLoadingInbox(false)}
   }
 
   async function reveal(preview:boolean,ownedId?:string) {
+    if(openingGift)return
+    const version=++revealVersion.current
     setError('')
+    setRevealFromInbox(Boolean(ownedId))
+    setRevealStyle(inbox.find(g=>g.id===ownedId)?.style ?? (guestMode?sceneGifts[0]?.v ?? 0:style))
     setOpenedWish('')
     setOpenedSender('')
     setReplyId('');setReplySent(false)
     setVoucher(null)
-    if(!preview){
+    if(visualPreview && ownedId){
+      const gift=demoGifts.find(item=>item.id===ownedId)
+      if(gift){setOpenedWish(gift.wish);setOpenedSender(gift.sender)}
+    }else if(!preview){
+      setOpeningGift(true)
       try{
         const saved=guestMode ? guest : ownedId ? {id:ownedId,guestKey:undefined} : JSON.parse(localStorage.getItem('wishtree:'+slug) ?? 'null')
         if(!saved)throw new Error('Trình duyệt này chưa lưu quà nào cho cây.')
@@ -332,12 +400,12 @@ function App() {
         if(data.canReply && ownedId)setReplyId(ownedId)
         // The same authenticated request can be retried to read its existing allocation.
         void fetch('/api/vouchers/'+(data.id ?? saved.id)+'/open',request)
-          .then(async reward=>{if(reward.ok)setVoucher((await reward.json()).voucher)}).catch(()=>{})
+          .then(async reward=>{if(reward.ok){const result=await reward.json();if(version===revealVersion.current)setVoucher(result.voucher)}}).catch(()=>{})
       }catch(cause){
         setError(cause instanceof Error?cause.message:'Chưa thể mở quà.')
         setModal('reveal')
         return
-      }
+      }finally{setOpeningGift(false)}
     }
     playReveal()
   }
@@ -371,14 +439,17 @@ function App() {
     }
   }
 
-  return <div className="app" data-theme={tree.theme} data-backdrop={tree.backdrop}
-    data-tier={tree.giftCount>=100?3:tree.giftCount>=50?2:tree.giftCount>=10?1:0}
-    data-anchor-count={anchorCount}
+  return <div className="app" data-theme={displayDecor.theme} data-backdrop={displayDecor.backdrop} data-editor={modal==='settings'}
+    data-tier={giftCount>=100?3:giftCount>=50?2:giftCount>=10?1:0}
+    data-anchor-count={sceneMode && sceneReady?anchorCount:layerCount}
     style={tree.brandColor ? {'--brand-accent':tree.brandColor} as CSSProperties : undefined} data-phase={playing ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
     <div className="scenery" ref={scene} aria-hidden="true">
-      {sceneMode && <SceneBoundary onFailure={markSceneFailed}>
+      <LayeredScene theme={displayDecor.theme} backdrop={displayDecor.backdrop} garland={displayDecor.garland} gifts={sceneGifts}
+        landing={landing} style={playing?revealStyle:style} phase={playing?phase:0}
+        visibleTree={!sceneMode || !sceneReady} onReady={setLayerCount}/>
+      {sceneMode && <SceneBoundary key={displayDecor.theme} onFailure={markSceneFailed}>
         <Suspense fallback={null}>
-          <ChristmasScene key={tree.theme} theme={tree.theme} garland={tree.garland} gifts={sceneGifts} landing={landing} phase={playing ? phase : 0} sent={sent} style={style} ready={markSceneReady} paused={!!modal}/>
+          <ChristmasScene theme={displayDecor.theme} garland={displayDecor.garland} gifts={sceneGifts} landing={landing} phase={playing ? phase : 0} sent={sent} style={playing?revealStyle:style} ready={markSceneReady} paused={!!modal && modal!=='settings'}/>
         </Suspense>
       </SceneBoundary>}
     </div>
@@ -399,19 +470,24 @@ function App() {
     </div>}
     <header>
       <a href="/" className="brand"><TreePine size={22} strokeWidth={1.5}/><span>WishTree</span></a>
+      {visualPreview && <nav className="season-nav" aria-label="Chọn cây">
+        <a aria-current={slug==='giang-sinh'?'page':undefined} href="/">Thông</a>
+        <a aria-current={slug==='tet'?'page':undefined} href="/cay/tet">Mai Tết</a>
+        <a aria-current={demoCampaign?'page':undefined} href="/cay/thuong-hieu-demo">Công ty</a>
+      </nav>}
       <div className="header-actions">
-        {visualPreview && <button className="icon" aria-label={sceneMode?'Dùng ảnh tĩnh':'Bật cảnh 3D'}
-          aria-pressed={sceneMode} onClick={()=>{setSceneReady(false);setSceneMode(previous=>!previous)}}><TreePine size={18}/></button>}
+        {<button className="icon renderer-toggle" aria-label={sceneMode?'Chuyển sang cảnh lớp động':'Bật cảnh 3D'}
+          aria-pressed={sceneMode} disabled={playing || !!sendingAnimation} onClick={()=>{setSceneReady(false);setSceneMode(previous=>!previous)}}><TreePine size={18}/></button>}
+        {!visualPreview && account && <button className="icon" aria-label="Quản lý chiến dịch" onClick={()=>setModal('campaigns')}><Building2 size={18}/></button>}
         {!visualPreview && <button className="icon" aria-label="Cây của tôi" onClick={() => {setError('');setModal('account')}}><UserRound size={18}/></button>}
         <button className="icon" aria-pressed={!muted} aria-label={muted?'Bật âm thanh':'Tắt âm thanh'} onClick={toggleMusic}>{muted?<VolumeX size={18}/>:<Volume2 size={18}/>}</button>
-        {!guestMode && <button className="secondary share" onClick={() => void share()}><Share2 size={16}/> <span>Chia sẻ cây</span></button>}
+        {!guestMode && <button className="secondary share" aria-label="Chia sẻ cây" onClick={() => void share()}><Share2 size={16}/> <span>Chia sẻ cây</span></button>}
       </div>
     </header>
     <main>
       <section className="intro">
-        <div className="eyebrow"><Sparkles size={15}/> {tree.theme==='tet' ? 'TẾT NGUYÊN ĐÁN' : 'GIÁNG SINH'}</div>
-        <h1>Mùa của những<br/> <em>điều kỳ diệu</em></h1>
-        <p>{tree.title}</p>
+        <div className="eyebrow"><Sparkles size={15}/> {seasons[displayDecor.theme].name.toUpperCase()}</div>
+        <h1>{tree.title}</h1>
         <p className="tree-owner">
           {tree.logoUrl && <img src={tree.logoUrl} alt="" referrerPolicy="no-referrer" width="28" height="28"/>}
           {tree.brandName || (tree.ownerName ? 'Chủ cây · '+tree.ownerName : guestMode ? 'Cây tạm của bạn' : 'Cây cộng đồng WishTree')}
@@ -419,36 +495,56 @@ function App() {
         {treeIssue && <p role="alert">{treeIssue}</p>}
       </section>
       <section className="controls" aria-label="Gửi và mở quà">
-        <div className="countdown">
-          <div className="count-label"><LockKeyhole size={14}/> {seconds ? 'MỞ QUÀ SAU' : 'ĐÃ ĐẾN GIỜ MỞ QUÀ'}</div>
-          {seconds > 0 && <div className="digits">{time.map((part,i) => <div key={i}><b>{String(part).padStart(2,'0')}</b><small>{['NGÀY','GIỜ','PHÚT','GIÂY'][i]}</small></div>)}</div>}
+        <div className="experience-dock">
+          <div className="dock-status">
+            <small>{seconds ? 'Mở quà sau' : 'Đã đến giờ mở quà'}</small>
+            {seconds>0 && <strong aria-label={`${time[0]} ngày ${time[1]} giờ ${time[2]} phút ${time[3]} giây`}>{time[0]} ngày · {time.slice(1).map(part=>String(part).padStart(2,'0')).join(':')}</strong>}
+            <span className="action-caption">{visualPreview?demoGifts.length:tree.giftCount} hộp quà</span>
+          </div>
+          <div className="actions">
+            {!guestMode && <button className="primary" disabled={!!sendingAnimation || playing || !!treeIssue} onClick={openSend}>
+              <Gift size={17}/> {visualPreview?'Xem thử gửi quà':'Gửi lời chúc'}
+            </button>}
+            {((account && tree.ownsTree) || (visualPreview && demoGifts.length>0)) && <button className="secondary"
+              disabled={!!sendingAnimation || playing} onClick={()=>void openInbox()}><Gift size={16}/> Quà của tôi</button>}
+            {((account && tree.ownsTree) || visualPreview) && <button className="secondary"
+              disabled={!!sendingAnimation || playing} onClick={()=>setModal('settings')}>{visualPreview?'Trang trí thử':'Trang trí cây'}</button>}
+            {guestMode && !treeIssue && <button className="primary" onClick={()=>setModal('account')}>Giữ cây và quà</button>}
+            {<button className="secondary"
+              disabled={!!sendingAnimation || playing || !!treeIssue || openingGift || (guestMode && seconds>0)}
+              onClick={()=>void (account && tree.ownsTree && seconds===0 && !visualPreview?openInbox():reveal(visualPreview || seconds>0))}>
+              <Sparkles size={16}/> {visualPreview || (!guestMode && seconds>0)?'Xem thử mở quà':'Mở quà'}
+            </button>}
+          </div>
         </div>
-        <div className="actions">
-          {!visualPreview && !guestMode && <button className="primary" disabled={!!sendingAnimation || playing || !!treeIssue} onClick={openSend}><Gift size={19}/> Gửi lời chúc</button>}
-          {visualPreview && sceneReady && sceneMode && <button className="primary" disabled={!!sendingAnimation || playing}
-            onClick={()=>{const slot=sent%1000;setStyle(0);setLanding(slot);setSceneGifts(current=>current.some(gift=>gift.s===slot)?current:[...current,{s:slot,v:0}]);setSent(current=>current+1);setSendingAnimation('demo')}}><Gift size={19}/> Xem thử gửi quà</button>}
-          {account && tree.ownsTree && <button className="secondary" onClick={() => void openInbox()}><Gift size={17}/> Quà của tôi</button>}
-          {account && tree.ownsTree && tree.kind==='personal' && <button className="secondary" onClick={()=>setModal('settings')}>Trang trí cây</button>}
-          {guestMode && !treeIssue && <button className="primary" onClick={()=>setModal('account')}>Giữ cây và quà</button>}
-          {visualPreview && <button className="secondary" onClick={()=>setModal('settings')}>Trang trí thử</button>}
-          {visualPreview && <a className="secondary" href={tree.theme==='tet'?'/':'/cay/tet'}>{tree.theme==='tet'?'Cây thông':'Cây mai Tết'}</a>}
-          <button className="secondary" disabled={!!sendingAnimation || playing || !!treeIssue} onClick={() => void reveal(visualPreview || seconds > 0)}><Sparkles size={17}/> {visualPreview || seconds > 0 ? 'Xem thử mở quà' : 'Mở quà'}</button>
-        </div>
+        {visualPreview && <p className="dock-foot">Dữ liệu xem thử lưu trên thiết bị này.</p>}
         {revocable>0 && <button className="secondary" disabled={withdrawing} onClick={()=>void revokeContacts()}>Rút đồng ý liên hệ</button>}
         {contactRevoked && <p role="status">Đã rút đồng ý liên hệ.</p>}
-        <div className="tree-count"><span/> {visualPreview ? 'Bản xem thử đồ họa' : tree.giftCount.toLocaleString('vi-VN') + ' hộp quà trên cây'}</div>
       </section>
     </main>
-    {modal === 'settings' && <Dialog title="Trang trí cây của tôi" close={()=>setModal(null)}>
-      <TreeSettings slug={slug} title={tree.title} theme={tree.theme} opensAt={tree.opensAt} locked={seconds===0}
-        backdrop={tree.backdrop} garland={tree.garland} music={tree.music} preview={visualPreview} onSave={changes=>{
-          if(!muted){musicStop.current?.();musicStop.current=null;setMuted(true)}
+    {modal==='settings' && <aside className="scene-editor" aria-labelledby="editor-title" onKeyDown={event=>{
+      if(event.key==='Escape')cancelDecoration()
+    }}>
+      <header className="editor-header">
+        <h2 id="editor-title">Trang trí cây</h2>
+        <button className="icon" aria-label="Hủy trang trí" onClick={cancelDecoration}><X size={18}/></button>
+      </header>
+      <button className="secondary editor-audio" type="button" aria-pressed={!muted} onClick={toggleMusic}>
+        {muted?<VolumeX size={15}/>:<Volume2 size={15}/>} {muted?'Nghe thử nhạc nền':'Tắt nghe thử'}
+      </button>
+      <TreeSettings slug={slug} title={tree.title} theme={tree.theme} opensAt={tree.opensAt} locked={seconds===0 || (tree.kind==='campaign' && giftCount>0)}
+        backdrop={tree.backdrop} garland={tree.garland} music={tree.music} preview={visualPreview} onPreview={next=>{
+          if(sceneMode && next.theme!==displayDecor.theme)setSceneReady(false)
+          setDraftDecor(next)
+          if(!muted){musicStop.current?.();try{musicStop.current=startTreeMusic(next.theme,next.music)}catch{}}
+        }} onSave={changes=>{
+          if(visualPreview){try{localStorage.setItem(previewDecorationKey,JSON.stringify(changes))}catch{}}
+          setTree(current=>({...current,...changes}))
+          setDraftDecor(null)
           setModal(null)
-          if(visualPreview)setTree(current=>({...current,...changes}))
-          else void refresh().catch(()=>{})
         }}/>
-    </Dialog>}
-    {modal === 'campaigns'  && <Dialog title="Chiến dịch thương hiệu" close={() => setModal(null)}><Campaigns/></Dialog>}
+    </aside>}
+    {modal === 'campaigns'  && <Dialog flow title="Chiến dịch thương hiệu" close={() => setModal(null)}><Campaigns/></Dialog>}
     {modal === 'account' && <Dialog title="Cây của tôi" close={() => setModal(null)}>
       <AccountForm account={account} onLogout={()=>{setAccount(null);setModal(null)}}/>
       {account && <p><button className="secondary" onClick={()=>setModal('campaigns')}>Chiến dịch thương hiệu</button></p>}
@@ -459,13 +555,13 @@ function App() {
       }}>Nhận quà đáp lễ ({returns})</button>}
       {error && <p role="status">{error}</p>}
     </Dialog>}
-    {modal === 'inbox' && <Dialog title="Quà trên cây của tôi" close={() => setModal(null)}>
-      {error ? <p role="alert">{error}</p> : inbox.length === 0 ? <p>Chưa có hộp quà nào.</p> :
+    {modal === 'inbox' && <Dialog flow title="Quà trên cây của tôi" close={() => setModal(null)}>
+      {error ? <p role="alert">{error}</p> : inbox.length === 0 ? <p role="status">{loadingInbox?'Đang tải hộp quà…':'Chưa có hộp quà nào.'}</p> :
         <ol className="inbox">{inbox.map((gift,index)=><li key={gift.id}>
-          <button className="secondary" disabled={Date.parse(gift.opensAt)>now+offset} onClick={()=>void reveal(false,gift.id)}>
+          <button className="secondary" disabled={openingGift || Date.parse(gift.opensAt)>now+offset} onClick={()=>void reveal(false,gift.id)}>
             {Date.parse(gift.opensAt)>now+offset ? <LockKeyhole size={16}/> : <Gift size={16}/>} Quà {index+1} · {giftStyles[gift.style]}{gift.openedAt?' · Đã mở':''}
           </button>
-          <button className="secondary" aria-label={'Ẩn quà ' + (index+1)} onClick={async()=>{
+          {!visualPreview && <button className="secondary" aria-label={'Ẩn quà ' + (index+1)} onClick={async()=>{
             try {
               const response = await fetch('/api/trees/' + slug + '/gifts/' + gift.id + '/hide',{method:'POST'})
               if (!response.ok) throw new Error()
@@ -473,11 +569,11 @@ function App() {
               void refresh().catch(()=>{})
               void refreshScene().catch(()=>{})
             } catch { setError('Chưa ẩn được hộp quà.') }
-          }}>Ẩn</button>
+          }}>Ẩn</button>}
         </li>)}</ol>}
-      {moreInbox && inbox.length>0 && <button className="secondary" onClick={()=>void openInbox(inbox[inbox.length-1].id)}>Xem thêm quà</button>}
+      {moreInbox && inbox.length>0 && <button className="secondary" disabled={loadingInbox} onClick={()=>void openInbox(inbox[inbox.length-1].id)}>Xem thêm quà</button>}
     </Dialog>}
-    {modal === 'send' && <Dialog title={step ? 'Chọn hộp quà' : 'Gửi lời chúc'} close={() => setModal(null)}>
+    {modal === 'send' && <Dialog flow title={step ? 'Chọn hộp quà' : 'Gửi lời chúc'} close={() => setModal(null)}>
       <form onSubmit={event => void send(event)}>
         {step === 0 ? <>
           <label>Tên của bạn<input name="name" required maxLength={60} defaultValue={name.current} autoComplete="nickname"/></label>
@@ -485,10 +581,10 @@ function App() {
           <p className="privacy"><LockKeyhole size={14}/> Lời chúc được giữ riêng tư.</p>
           {tree.terms && <details><summary>Điều kiện tham gia</summary><p>{tree.terms}</p>
             {tree.drawOdds && <p>Xác suất rút trúng khi còn quà: {tree.drawOdds/100}% mỗi tài khoản.</p>}</details>}
-        </> : <fieldset><legend>Kiểu gói quà</legend><div className="gift-options">
-          {giftStyles.map((label, i) => <label className={'gift-option gift-' + i} key={label}><input type="radio" name="style" checked={style===i} onChange={() => setStyle(i)}/><Gift size={27}/>{label}</label>)}
+        </> : <fieldset><legend>Kiểu gói quà</legend><img className="wrapping-preview" data-wrap={style} src="/media/layer-gift.webp" alt=""/><div className="gift-options">
+          {giftStyles.map((label, i) => <label className={'gift-option gift-' + i} style={{'--wrap-accent':wraps[i].color} as CSSProperties} key={label}><input type="radio" name="style" checked={style===i} onChange={() => setStyle(i)}/><img data-wrap={i} src="/media/layer-gift.webp" alt=""/>{label}</label>)}
         </div></fieldset>}
-        {step===1 && tree.kind==='campaign' && <div className="contact-consent">
+        {step===1 && !visualPreview && tree.kind==='campaign' && <div className="contact-consent">
           <label><input type="checkbox" checked={contactAllowed} onChange={event=>setContactAllowed(event.target.checked)}/>
             Tôi đồng ý để ban tổ chức liên hệ qua email về chiến dịch này</label>
           {contactAllowed && <label>Email liên hệ<input value={contactEmail} type="email" required maxLength={254}
@@ -517,8 +613,10 @@ function App() {
         catch {setError('Hãy chọn và sao chép liên kết trong ô phía trên.')}
       }}>{copied ? <Check size={17}/> : <ScanLine size={17}/>} {copied ? 'Đã sao chép' : 'Sao chép liên kết'}</button>
     </Dialog>}
-    {modal === 'sent' && <Dialog title="Đã gửi lời chúc" close={() => setModal(null)}>
+    {modal === 'sent' && <Dialog flow title="Đã gửi lời chúc" close={() => setModal(null)}>
       <p>{landed ? 'Hộp quà của bạn đã được thêm vào cây.' : 'Cây đã dùng hết 1.000 vị trí. Quà của bạn vẫn được lưu trong hộp thư.'}</p>
+      {demoCampaign && <p>Quà đáp lễ đã sẵn sàng trong hộp thư xem thử.</p>}
+      {visualPreview && <button className="secondary" onClick={()=>void openInbox()}>Xem quà nhận được</button>}
       {guestTree && <p><a className="secondary" href={'/cay/'+guestTree}>Xem cây tạm và quà đáp lễ</a></p>}
       {!account && !guestTree && tree.ownerName && tree.kind==='personal' && <p><button className="secondary" onClick={()=>setModal('account')}>Tạo cây để nhận quà hồi đáp</button></p>}
       {!guestTree && returns>0 && <p>Quà đáp lễ đang chờ bạn. <button className="secondary" onClick={()=>setModal('account')}>Mở cây của tôi</button></p>}
@@ -547,10 +645,10 @@ function App() {
         <button className="primary" disabled={busy}>Gửi quà hồi đáp</button>
       </form>
     </Dialog>}
-    {modal === 'reveal'  && <Dialog title={error ? 'Chưa mở được quà' : 'Điều kỳ diệu trong hộp quà'} close={() => setModal(null)}>
+    {modal === 'reveal'  && <Dialog title={error ? 'Chưa mở được quà' : 'Điều kỳ diệu trong hộp quà'} close={()=>{revealVersion.current++;if(revealFromInbox)void openInbox();else setModal(null)}}>
       {error ? <p role="alert">{error}</p> : <>
         <GiftErrorBoundary>{model ? <Suspense fallback={giftImage}><GiftModel fallback={giftImage}/></Suspense> : giftImage}</GiftErrorBoundary>
-        <p className="wish">{openedWish || 'Chúc bạn một mùa Giáng sinh ấm áp và bình an!'}</p>
+        <p className="wish">{openedWish || seasons[tree.theme].wish}</p>
         {!openedWish && <p className="privacy">Lời chúc xem thử</p>}
         {openedSender && <p className="privacy">Từ {openedSender}</p>}
         {replyId && <button className="secondary" onClick={()=>setModal('reply')}>Gửi quà hồi đáp</button>}

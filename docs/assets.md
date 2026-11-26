@@ -19,3 +19,9 @@ Bốn ảnh trong gói bàn giao chỉ được dùng để đối chiếu bố 
 | `public/media/tet.webp`, `public/media/tet-clearing.webp` | Ảnh sân Tết tạo riêng bằng OpenAI ImageGen. Bản đầy đủ dùng khi WebGL lỗi, bản sân trống dùng cho cảnh 3D. |
 | `public/media/lodge.webp` | Nền nhà gỗ lễ hội tạo riêng bằng OpenAI ImageGen. |
 | Nhạc nền | Hai cách phối giai điệu gốc bằng Web Audio. |
+
+| Lớp hình mới | Nguồn |
+| --- | --- |
+| `layer-pine.webp`, `layer-mai.webp` | Cây thông và mai vàng riêng trên nền trong suốt, tạo bằng ImageGen. Render cây, dây đèn và hộp quà thành các lớp độc lập. |
+| `layer-gift.webp` | Hộp quà nhung riêng trên nền trong suốt, tạo bằng ImageGen. Nắp và thân chuyển động độc lập trong cảnh mở quà 2.5D. |
+| `pine-anchors.json`, `mai-anchors.json` | Mỗi tệp chứa 1.000 tọa độ trong vùng tán đục của ảnh cây tương ứng, phân bố theo các ô để tránh dồn quà vào một chỗ. |

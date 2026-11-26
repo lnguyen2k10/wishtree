@@ -31,7 +31,7 @@ npx wrangler deploy --dry-run
 
 ## Cloudflare
 
-Bản trực tuyến tạm thời chạy build `VITE_VISUAL_PREVIEW=1` và phục vụ hai cảnh, QR, trang trí thử, hiệu ứng gửi thử và mở thử. Gửi thử chạy hoạt ảnh tại chỗ. Form gửi vào cơ sở dữ liệu và tài khoản được ẩn ở chế độ này. Bản dùng dữ liệu cần các bước sau trong tài khoản Cloudflare và dự án Supabase dành riêng cho WishTree.
+Bản trực tuyến tạm thời chạy build `VITE_VISUAL_PREVIEW=1` và phục vụ cây thông, cây mai và cây công ty mẫu. Luồng thử gồm viết lời chúc, chọn hộp, gắn lên cây, nhận và mở trong hộp thư. Lựa chọn trang trí và quà thử lưu cục bộ trên thiết bị. Form gửi vào cơ sở dữ liệu và tài khoản được ẩn ở chế độ này. Bản dùng dữ liệu cần các bước sau trong tài khoản Cloudflare và dự án Supabase dành riêng cho WishTree.
 
 1. Áp dụng các migration theo thứ tự trong `supabase/migrations`. Không thêm schema `wishtree` vào danh sách schema công khai của Data API. Tạo một PostgreSQL login riêng cho Worker và cấp quyền truy cập riêng vào schema này bằng `docs/runtime-role.sql`.
 2. Tạo Hyperdrive cho kết nối PostgreSQL của login trên, tắt cache câu truy vấn để giữ nhất quán cho dữ liệu tài khoản và giờ mở quà. Đặt cấu hình `hyperdrive` của `wrangler.jsonc` với binding `HYPERDRIVE` và ID của tài nguyên mới.

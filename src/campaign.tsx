@@ -2,18 +2,22 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { timeInput, type Theme } from './tree-settings'
+import { seasons } from './scene-catalog'
 
 type Campaign = {
   slug:string;title:string;theme:Theme;opensAt:string;returnWish:string
   brandName:string;brandColor:string;logoUrl:string|null;terms:string;vouchersEnabled:boolean
   gifts:number;claimed:number;opened:number;hidden:number
 }
+const campaignPanels = {settings:'Thiết lập',locations:'Điểm bán',stock:'Kho quà',contacts:'Liên hệ'} as const
+type CampaignPanel=keyof typeof campaignPanels
 type Location = {id:string;label:string;visits:number;gifts:number}
 type Inventory = {enabled:boolean;stock:number;allocated:number;redeemed:number;approvalAvailable:boolean; drawAvailable:boolean; mode:'fixed'|'draw'; odds:number}
 
 export function Campaigns() {
   const [campaigns,setCampaigns]=useState<Campaign[]>([])
   const [selected,setSelected]=useState('')
+  const [panel,setPanel]=useState<CampaignPanel>('settings')
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const active=campaigns.find(campaign=>campaign.slug===selected)
@@ -47,18 +51,30 @@ export function Campaigns() {
   }
 
   return <>
-    <label>Chiến dịch<select value={selected} onChange={event=>setSelected(event.target.value)}>
+    <label>Chiến dịch<select value={selected} onChange={event=>{setSelected(event.target.value);setPanel('settings');setError('')}}>
       <option value="">Tạo chiến dịch mới</option>
       {campaigns.map(campaign=><option key={campaign.slug} value={campaign.slug}>{campaign.title}</option>)}
     </select></label>
     {active && <>
-      <p>{active.gifts} lời chúc · {active.claimed} quà đã gắn vào tài khoản · {active.opened} lượt mở · {active.hidden} lời chúc đã ẩn</p>
-      <a className="secondary" href={'/cay/' + active.slug}>Mở cây và hộp thư</a>
+      <dl className="campaign-stats">
+        <div><dt>Lời chúc</dt><dd>{active.gifts}</dd></div>
+        <div><dt>Đã nhận</dt><dd>{active.claimed}</dd></div>
+        <div><dt>Đã mở</dt><dd>{active.opened}</dd></div>
+        <div><dt>Đã ẩn</dt><dd>{active.hidden}</dd></div>
+      </dl>
+      <div className="campaign-links">
+        <a className="secondary" href={'/cay/'+active.slug}>Mở cây và hộp thư</a>
+        <a className="secondary" href={'/cay/'+active.slug+'?trangtri=1'}>Trang trí trên cây</a>
+      </div>
+      <nav className="campaign-nav" aria-label="Khu vực quản lý chiến dịch">
+        {(Object.keys(campaignPanels) as CampaignPanel[]).map(item=><button key={item} type="button"
+          aria-pressed={panel===item} disabled={busy} onClick={()=>setPanel(item)}>{campaignPanels[item]}</button>)}
+      </nav>
     </>}
-    <form key={selected} onSubmit={event=>void save(event)}>
+    {panel==='settings' && <form key={selected} onSubmit={event=>void save(event)}>
       <label>Tên cây thương hiệu<input name="title" required maxLength={60} defaultValue={active?.title}/></label>
       <label>Mùa lễ<select name="theme" defaultValue={active?.theme ?? 'christmas'}>
-        <option value="christmas">Giáng sinh</option><option value="tet">Tết Nguyên đán</option>
+        {Object.entries(seasons).map(([key,season])=><option value={key} key={key}>{season.name}</option>)}
       </select></label>
       <label>Tên thương hiệu<input name="brandName" maxLength={60} defaultValue={active?.brandName}/></label>
       <label>Màu nhận diện<input type="color" name="brandColor" defaultValue={active?.brandColor ?? '#e9c580'}/></label>
@@ -71,12 +87,12 @@ export function Campaigns() {
       {active && active.gifts>0 && <p className="privacy">Giờ mở đã được cố định khi chiến dịch nhận lời chúc đầu tiên.</p>}
       {error && <p role="alert">{error}</p>}
       <button className="primary" disabled={busy}>{busy?'Đang lưu…':active?'Lưu chiến dịch':'Tạo chiến dịch'}</button>
-    </form>
-    {active && <CampaignTools key={active.slug} slug={active.slug}/>}
+    </form>}
+    {active && panel!=='settings' && <CampaignTools key={active.slug} slug={active.slug} panel={panel}/>}
   </>
 }
 
-function CampaignTools({slug}:{slug:string}) {
+function CampaignTools({slug,panel}:{slug:string;panel:Exclude<CampaignPanel,'settings'>}) {
   const [locations,setLocations]=useState<Location[]>([])
   const [inventory,setInventory]=useState<Inventory|null>(null)
   const [qr,setQr]=useState<{label:string;image:string;link:string}|null>(null)
@@ -155,8 +171,7 @@ function CampaignTools({slug}:{slug:string}) {
   }
 
   return <div className="campaign-tools">
-    <details>
-      <summary>QR theo điểm bán</summary>
+    {panel==='locations' && <section aria-label="QR theo điểm bán">
       <form onSubmit={event=>submit('/locations',event)}>
         <label>Tên điểm bán<input name="label" maxLength={80} required/></label>
         <button className="secondary" disabled={busy}>Tạo QR điểm bán</button>
@@ -170,9 +185,8 @@ function CampaignTools({slug}:{slug:string}) {
         <a href={qr.link}>Mở liên kết điểm bán</a>
         <a href={qr.image} download="wishtree-qr.png">Tải ảnh QR</a>
       </div>}
-    </details>
-    {inventory && <details>
-      <summary>Kho và đổi voucher</summary>
+    </section>}
+    {inventory && panel==='stock' && <section aria-label="Kho và đổi voucher">
       <p>{inventory.stock} voucher · {inventory.allocated} đã cấp · {inventory.redeemed} đã đổi</p>
       <form onSubmit={event=>submit('/vouchers/stock',event)}>
         <label>Tên phần quà<input name="label" maxLength={100} required/></label>
@@ -195,11 +209,11 @@ function CampaignTools({slug}:{slug:string}) {
           <button className="secondary" disabled={busy}>Xác nhận đổi voucher</button>
         </form>
       </> : <p className="privacy">Kho đang ở chế độ chuẩn bị. Việc cấp và đổi voucher chưa được kích hoạt.</p>}
-    </details>}
-    <details><summary>Liên hệ đã đồng ý</summary>
+    </section>}
+    {panel==='contacts' && <section aria-label="Liên hệ đã đồng ý">
       <p className="privacy">Danh sách chỉ gồm người đã đồng ý liên hệ về chiến dịch.</p>
       <button className="secondary" onClick={()=>void exportContacts()}>Tải CSV</button>
-    </details>
+    </section>}
     {message && <p role="status">{message}</p>}
   </div>
 }

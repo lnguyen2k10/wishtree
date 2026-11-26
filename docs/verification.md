@@ -19,3 +19,10 @@
 - Hai cảnh WebGL đã sinh đúng 1.000 điểm neo. Chromium kiểm tra gửi thử, hộp xuất hiện trên cây và biểu mẫu đổi bối cảnh, dây đèn, nhạc. Ảnh duyệt mới gồm cây thông 1440 × 900 và cây mai 390 × 844.
 - Dữ liệu kiểm thử gồm 1.002 lượt gửi vào một cây, trong đó 1.000 vị trí duy nhất được cấp. Kiểm thử cũng xác nhận gửi lại dùng cùng vị trí, quà hồi đáp dùng một lần, cây tạm bị thu hồi sau khi nhận, dữ liệu liên hệ chỉ khả dụng khi có đồng ý, và rút thăm/đổi voucher không cấp vượt kho trong các yêu cầu đồng thời. Email được kiểm thử với bộ gửi giả lập.
 - [Bản trực tuyến tạm thời](https://wishtree-visual-preview.wary-sundae.workers.dev) và [ảnh duyệt](https://wishtree-visual-preview.wary-sundae.workers.dev/review/) đã đối chiếu qua HTTPS. Bản công khai là preview, chưa kết nối cơ sở dữ liệu hoặc dịch vụ gửi email sản xuất. Quà và voucher kiểm thử không có giá trị thật.
+
+## Luồng cảnh 2.5D và chỉnh trực tiếp
+
+- QR và link mở cùng giao diện với bản xem thử. Trong bản xem thử, cây thông, cây mai và cây công ty có luồng nhập lời chúc, chọn hình hộp, gắn hộp, nhận và mở. Bản công khai lưu quà xem thử và cấu hình tại thiết bị.
+- Chromium kiểm tra nền nhà gỗ, tắt và bật màu dây đèn, lưu tải lại, hủy chỉnh sửa, quà nhận ở cảnh công ty mẫu, màu hộp giữ đúng và quay về hộp thư sau khi mở. Cảnh mở chạy 2.5D với phần nắp và thân độc lập. Hai cây có 1.000 tọa độ duy nhất mỗi cây.
+- Build, Wrangler dry-run, 9 Playwright chức năng và 2 kiểm thử cơ sở dữ liệu qua. Cảnh và các lớp hình đối chiếu với tài nguyên đã phát hành qua HTTPS. Thiết bị iOS/Android vật lý và hậu trường Cloudflare–Supabase vẫn cần xác minh khi có staging.
+- [Bản xem thử](https://wishtree-visual-preview.wary-sundae.workers.dev) · [Ảnh cảnh và luồng quà](https://wishtree-visual-preview.wary-sundae.workers.dev/review/)
