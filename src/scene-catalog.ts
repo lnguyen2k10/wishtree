@@ -1,3 +1,4 @@
+import { skins } from './wonderland/contract'
 import type { Backdrop, Garland, Music, Theme } from './tree-settings'
 
 export const seasons={
@@ -23,4 +24,10 @@ export const wraps=[
   {name:'Nhung đỏ',color:'#d56d82'},
   {name:'Vàng ánh kim',color:'#f0c47c'},
   {name:'Xanh thông',color:'#8fbd9e'},
+  ...skins.slice(3),
+]
+
+export const sampleWishes=[
+  'Chúc bạn một mùa Giáng sinh an lành và ấm áp!',
+  'Mong những điều bạn đang ấp ủ sẽ sớm thành hiện thực.',
 ]

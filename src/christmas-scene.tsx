@@ -1,3 +1,4 @@
+import { skins } from './wonderland/contract'
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, Material, MathUtils, Mesh, MeshStandardMaterial, Points, PointsMaterial, Vector3 } from 'three'
@@ -155,7 +156,7 @@ function World({phase,sent,style,low,still,ready,theme,garland,gifts,landing,tre
       if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial) || node.material.name!=='Crimson velvet') return
       if (!tint.has(node.material)) {
         const material=node.material.clone()
-        material.color.set(style===1?'#c88a31':'#19534a')
+        material.color.set(skins[style]?.color ?? skins[0].color)
         tint.set(node.material,material)
       }
       node.material=tint.get(node.material)!

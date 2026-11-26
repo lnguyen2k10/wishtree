@@ -26,6 +26,8 @@ export interface Bindings {
   DEFER?:(job:Promise<unknown>)=>void
 }
 
+const validGiftStyle=(value:unknown)=>typeof value==='number' && Number.isInteger(value) && value>=0 && value<=5
+const validWish=(value:string)=>value.length>0 && Array.from(value).length<=500 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)
 const slugPattern = /^[a-z0-9_-]{1,70}$/
 const api = new Hono<{Bindings: Bindings}>()
 
@@ -108,13 +110,15 @@ api.post('/api/trees/:slug/gifts', async c => {
   }
 
   const data = await c.req.json().catch(() => null)
-  if (!data || typeof data.name !== 'string' || typeof data.wish !== 'string' ||
+  if (!data || (data.anonymous!==true && typeof data.name!=='string') ||
+      (data.anonymous!==undefined && typeof data.anonymous!=='boolean') || typeof data.wish !== 'string' ||
       typeof data.requestId !== 'string' || !uuid.test(data.requestId) ||
       typeof data.guestKey !== 'string' || !uuid.test(data.guestKey) ||
-      ![0,1,2].includes(data.style)) return c.json({error:'validation'}, 400)
-  const name = data.name.trim()
+      !validGiftStyle(data.style)) return c.json({error:'validation'}, 400)
+  const anonymous=data.anonymous===true
+  const name=anonymous?'Ẩn danh':data.name.trim()
   const wish = data.wish.trim()
-  if (!name || name.length > 60 || !wish || wish.length > 300 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(name + wish)) {
+  if (!name || name.length > 60 || !validWish(wish) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(name + wish)) {
     return c.json({error:'validation'}, 400)
   }
   const guestHash = await hash(data.guestKey.toLowerCase())
@@ -136,14 +140,14 @@ api.post('/api/trees/:slug/gifts', async c => {
   const location = typeof data.location === 'string' && uuid.test(data.location) ? data.location : null
   const result = await c.env.DB.query<{id:string;returnGift:boolean;guestTree:string|null}>(
     `with gift_result as (
-      insert into wishtree.gifts as gift (tree_slug,request_id,guest_hash,sender,wish,style,location_id,sender_account_id)
-      select t.slug,$2,$3,$4,$5,$6,l.id,session.account_id from wishtree.trees t
+      insert into wishtree.gifts as gift (tree_slug,request_id,guest_hash,sender,wish,style,location_id,sender_account_id,anonymous)
+      select t.slug,$2,$3,$4,$5,$6,l.id,session.account_id,$10 from wishtree.trees t
       left join wishtree.active_sessions session on session.token_hash=$9
       left join wishtree.campaign_locations l on l.id=$7 and l.campaign_slug=t.slug
       where t.slug=$1 and t.kind<>'guest'
       on conflict (tree_slug,request_id) do update set request_id=excluded.request_id
         where gift.guest_hash=excluded.guest_hash and gift.sender=excluded.sender
-        and gift.wish=excluded.wish and gift.style=excluded.style
+        and gift.wish=excluded.wish and gift.style=excluded.style and gift.anonymous=excluded.anonymous
         and gift.location_id is not distinct from excluded.location_id
       returning id,tree_slug,guest_hash
     ), campaign_gift as (
@@ -172,7 +176,7 @@ api.post('/api/trees/:slug/gifts', async c => {
     select g.id,exists(select 1 from campaign_gift) as "returnGift",
       (select coalesce(r.guest_tree_slug,'tam-'||c.id)
        from campaign_gift c left join wishtree.return_claims r on r.original_gift=c.id) as "guestTree"
-    from gift_result g`, [slug,data.requestId,guestHash,name,wish,data.style,location,contact || null,senderSession])
+    from gift_result g`, [slug,data.requestId,guestHash,name,wish,data.style,location,contact || null,senderSession,anonymous])
   if (!result.rows[0]) return c.json({error:'not_found_or_conflict'}, 409)
   const {id,returnGift,guestTree} = result.rows[0]
   const assigned=await c.env.DB.query<{slot:number|null}>('select scene_slot as slot from wishtree.gifts where id=$1',[id])
@@ -225,7 +229,7 @@ api.post('/api/trees/:slug/gifts/:id/reveal', async c => {
         select 1 from wishtree.active_sessions s where s.account_id=t.owner_id and s.token_hash=$4
       ))
       returning g.wish,g.sender,g.style,g.scene_slot as slot,
-        (t.kind='personal' and t.owner_id is not null and g.sender_account_id is not null and
+        (t.kind='personal' and not g.anonymous and t.owner_id is not null and g.sender_account_id is not null and
           g.sender_account_id<>t.owner_id and g.reply_to is null and not exists(
             select 1 from wishtree.gifts response where response.reply_to=g.id
           )) as "canReply"`,
@@ -244,7 +248,7 @@ api.post('/api/trees/:slug/gifts/:id/link-sender',async c=>{
   const result=await c.env.DB.query(
     `update wishtree.gifts g set sender_account_id=s.account_id from wishtree.active_sessions s,wishtree.trees t
      where s.token_hash=$4 and t.slug=g.tree_slug and t.kind='personal'
-     and g.tree_slug=$1 and g.id=$2 and g.guest_hash=$3
+     and g.tree_slug=$1 and g.id=$2 and g.guest_hash=$3 and not g.anonymous
      and (g.sender_account_id is null or g.sender_account_id=s.account_id) returning g.id`,
     [slug,id,await hash(data.guestKey.toLowerCase()),session])
   return result.rows[0] ? c.json({ok:true}) : c.json({error:'not_found'},404)
@@ -256,7 +260,7 @@ api.post('/api/trees/:slug/gifts/:id/reply',async c=>{
   const data=await c.req.json().catch(()=>null)
   const wish=typeof data?.wish==='string'?data.wish.trim():''
   if(!session || !slugPattern.test(slug) || !uuid.test(id))return c.json({error:'not_found'},404)
-  if(!wish || wish.length>300 || ![0,1,2].includes(data.style))return c.json({error:'validation'},400)
+  if(!validWish(wish) || !validGiftStyle(data.style))return c.json({error:'validation'},400)
   const result=await c.env.DB.query(
     `insert into wishtree.gifts(tree_slug,request_id,guest_hash,sender,wish,style,sender_account_id,reply_to)
      select sender_tree.slug,gen_random_uuid(),'owner-only',a.display_name,$4,$5,a.id,g.id
@@ -265,7 +269,7 @@ api.post('/api/trees/:slug/gifts/:id/reply',async c=>{
      join wishtree.accounts a on a.id=s.account_id
      join wishtree.trees sender_tree on sender_tree.owner_id=g.sender_account_id and sender_tree.kind='personal'
      where g.id=$1 and g.tree_slug=$2 and s.token_hash=$3 and target.kind='personal'
-       and g.opened_at is not null and g.hidden_at is null and g.reply_to is null and target.owner_id<>sender_tree.owner_id
+       and not g.anonymous and g.opened_at is not null and g.hidden_at is null and g.reply_to is null and target.owner_id<>sender_tree.owner_id
      on conflict(reply_to) do nothing returning id`,[id,slug,session,wish,data.style])
   return result.rows[0] ? c.json({ok:true},201) : c.json({error:'unavailable'},409)
 })

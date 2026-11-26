@@ -1,3 +1,4 @@
+import { createQrPdf } from './qr-pdf'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import QRCode from 'qrcode'
@@ -183,7 +184,17 @@ function CampaignTools({slug,panel}:{slug:string;panel:Exclude<CampaignPanel,'se
       {qr && <div className="qr">
         <img src={qr.image} alt={'Mã QR '+qr.label} width="180" height="180"/>
         <a href={qr.link}>Mở liên kết điểm bán</a>
-        <a href={qr.image} download="wishtree-qr.png">Tải ảnh QR</a>
+        <a href={qr.image} download="wishtree-qr.png">Tải QR PNG</a>
+        <button className="secondary" type="button" onClick={()=>{
+          try{
+            const url=URL.createObjectURL(createQrPdf(qr.link))
+            const link=document.createElement('a')
+            link.href=url
+            link.download='wishtree-qr.pdf'
+            link.click()
+            window.setTimeout(()=>URL.revokeObjectURL(url),5000)
+          }catch{setMessage('Chưa tạo được PDF. Vui lòng thử lại.')}
+        }}>Tải QR PDF</button>
       </div>}
     </section>}
     {inventory && panel==='stock' && <section aria-label="Kho và đổi voucher">

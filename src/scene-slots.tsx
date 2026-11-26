@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 export type SceneGift = {s:number;v:number}
 const SLOT_COUNT = 1000
-const palette=['#dc4253','#edaa44','#38856b'].map(value=>new Color(value))
+const palette=['#dc4253','#edaa44','#38856b','#354e84','#e8ded0','#ac526b'].map(value=>new Color(value))
 
 export function branchAnchors(model:Group) {
   const bands=18, sectors=24

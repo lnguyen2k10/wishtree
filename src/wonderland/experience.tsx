@@ -4,7 +4,7 @@ import { ArrowLeft, Gift, Sparkles, Volume2, VolumeX, X } from 'lucide-react'
 import { durations, loadLedger, skins, writeLedger, type Ledger, type Motion, type Parcel } from './contract'
 import QRCode from 'qrcode'
 import { LayeredScene } from '../layered-scene'
-import { backdrops, garlands, seasons, tracks } from '../scene-catalog'
+import { backdrops, garlands, sampleWishes, seasons, tracks } from '../scene-catalog'
 import { startTreeMusic } from '../tree-music'
 import { designLink, prepareBackground, readDecoration, saveDecoration, treeSizes, type ReviewDecoration } from './decoration'
 import { playCues } from './sound'
@@ -19,11 +19,6 @@ class StageBoundary extends Component<{children:ReactNode; fallback:()=>void},{f
   render(){return this.state.failed ? null : this.props.children}
 }
 const ignoreAnchors=()=>{}
-const sampleWishes=[
-  'Chúc bạn một mùa Giáng sinh an lành và ấm áp!',
-  'Mong những điều bạn đang ấp ủ sẽ sớm thành hiện thực.',
-]
-
 function CeremonyCountdown({started}:{started:number}){
   const [seconds,setSeconds]=useState(3)
   useEffect(()=>{

@@ -264,3 +264,11 @@ dialog.flow-panel[open]{animation:flow-enter .24s ease-out}
 
 .tree-own-background{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .app .world-tree{scale:var(--live-tree-scale,1);transform-origin:50% 100%}
+
+[data-wrap="3"]{filter:hue-rotate(216deg) saturate(.65)}
+[data-wrap="4"]{filter:saturate(.25) brightness(1.6)}
+[data-wrap="5"]{filter:hue-rotate(326deg) brightness(1.18)}
+
+.account-world img{display:block;width:100%;height:auto;max-height:210px;object-fit:cover;border-radius:14px}
+form label.check-field,dialog>label.check-field{display:flex;align-items:center;gap:8px}
+.check-field input[type="checkbox"]{width:auto;min-height:0;accent-color:var(--gold)}

@@ -16,7 +16,7 @@ import type { SceneGift } from './scene-slots'
 import { durations, type Motion, type SceneParcel } from './wonderland/contract'
 import { linkOutgoingWishes, rememberSent } from './outgoing-wishes'
 import { LayeredScene } from './layered-scene'
-import { seasons, wraps } from './scene-catalog'
+import { sampleWishes, seasons, wraps } from './scene-catalog'
 import { previewGifts, savePreviewGift, type PreviewGift } from './preview-gifts'
 import { contactReceipts, keepContactReceipt, withdrawContacts } from './contact-receipts'
 
@@ -121,6 +121,8 @@ function App() {
   const [now, setNow] = useState(Date.now)
   const [modal, setModal] = useState<Modal>(null)
   const [style, setStyle] = useState(0)
+  const [anonymous,setAnonymous]=useState(false)
+  const composeWish=useRef<HTMLTextAreaElement>(null)
   const [step, setStep] = useState(0)
   const [muted, setMuted] = useState(true)
   const [error, setError] = useState('')
@@ -296,6 +298,7 @@ function App() {
     guestKey.current = crypto.randomUUID()
     name.current = ''
     wish.current = ''
+    setAnonymous(false)
     setError('')
     setStyle(0)
     setVerification('')
@@ -309,16 +312,17 @@ function App() {
     event.preventDefault()
     if (step === 0) {
       const fields = new FormData(event.currentTarget)
-      name.current = String(fields.get('name')).trim()
+      name.current = String(fields.get('name') ?? '').trim()
       wish.current = String(fields.get('wish')).trim()
-      if (!name.current || !wish.current) { setError('Nhập tên và lời chúc để tiếp tục.'); return }
+      if ((!anonymous && !name.current) || !wish.current) { setError('Nhập tên hoặc chọn ẩn danh, rồi viết lời chúc.'); return }
+      if(Array.from(wish.current).length>500){setError('Lời chúc tối đa 500 ký tự.');return}
       setError('')
       setStep(1)
       return
     }
     if(visualPreview){
       if(demoGifts.length>=1000){setError('Cây xem thử đã đủ 1.000 hộp.');return}
-      const example={id:requestId.current,style,slot:demoGifts.length,wish:demoCampaign?'Cảm ơn bạn đã ghé thăm cây. Chúc bạn một mùa lễ rực rỡ!':wish.current,sender:demoCampaign?'Chiến dịch mẫu WishTree':name.current}
+      const example={id:requestId.current,style,slot:demoGifts.length,wish:demoCampaign?'Cảm ơn bạn đã ghé thăm cây. Chúc bạn một mùa lễ rực rỡ!':wish.current,sender:demoCampaign?'Chiến dịch mẫu WishTree':anonymous?'Ẩn danh':name.current}
       savePreviewGift(slug,example)
       setDemoGifts(current=>[...current,example])
       setSceneGifts(current=>[...current,{s:example.slot,v:style}])
@@ -330,12 +334,12 @@ function App() {
     try {
       const response = await fetch('/api/trees/' + slug + '/gifts', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:name.current,wish:wish.current,style,requestId:requestId.current,guestKey:guestKey.current,turnstileToken:verification,location:campaignLocation,contactConsent:contactAllowed,contactEmail:contactAllowed?contactEmail:undefined})
+        body:JSON.stringify({name:anonymous?undefined:name.current,anonymous,wish:wish.current,style,requestId:requestId.current,guestKey:guestKey.current,turnstileToken:verification,location:campaignLocation,contactConsent:contactAllowed,contactEmail:contactAllowed?contactEmail:undefined})
       })
       if (!response.ok) throw new Error(response.status === 429 ? 'Bạn gửi quá nhanh. Hãy thử lại sau.' : 'Chưa gửi được lời chúc. Vui lòng thử lại.')
       const {id,slot,returnGift,guestTree:temporary} = await response.json()
       setLanded(typeof slot==='number')
-      if(!account && !returnGift && tree.kind==='personal' && tree.ownerName){
+      if(!anonymous && !account && !returnGift && tree.kind==='personal' && tree.ownerName){
         rememberSent({slug,id,guestKey:guestKey.current})
       }
       if (returnGift) {
@@ -648,8 +652,14 @@ function App() {
     {modal === 'send' && <Dialog flow title={step ? 'Chọn hộp quà' : 'Gửi lời chúc'} close={() => setModal(null)}>
       <form onSubmit={event => void send(event)}>
         {step === 0 ? <>
-          <label>Tên của bạn<input name="name" required maxLength={60} defaultValue={name.current} autoComplete="nickname"/></label>
-          <label>Lời chúc<textarea name="wish" required maxLength={300} rows={4} defaultValue={wish.current}/></label>
+          <label>Tên của bạn<input name="name" disabled={anonymous} required={!anonymous} maxLength={60} defaultValue={name.current} autoComplete="nickname"/></label>
+          <label className="check-field"><input type="checkbox" checked={anonymous} onChange={event=>setAnonymous(event.target.checked)}/> Gửi ẩn danh</label>
+          <label>Lời chúc<textarea ref={composeWish} name="wish" required maxLength={1000} rows={4} defaultValue={wish.current}/></label>
+          <details><summary>Gợi ý lời chúc</summary>
+            {sampleWishes.map(sample=><button className="secondary" type="button" key={sample} onClick={()=>{
+              if(composeWish.current){composeWish.current.value=sample;composeWish.current.focus()}
+            }}>{sample}</button>)}
+          </details>
           <p className="privacy"><LockKeyhole size={14}/> Lời chúc được giữ riêng tư.</p>
           {tree.terms && <details><summary>Điều kiện tham gia</summary><p>{tree.terms}</p>
             {tree.drawOdds && <p>Xác suất rút trúng khi còn quà: {tree.drawOdds/100}% mỗi tài khoản.</p>}</details>}
@@ -690,7 +700,7 @@ function App() {
       {demoCampaign && <p>Quà đáp lễ đã sẵn sàng trong hộp thư xem thử.</p>}
       {visualPreview && <button className="secondary" onClick={()=>void openInbox()}>Xem quà nhận được</button>}
       {guestTree && <p><a className="secondary" href={'/cay/'+guestTree}>Xem cây tạm và quà đáp lễ</a></p>}
-      {!account && !guestTree && tree.ownerName && tree.kind==='personal' && <p><button className="secondary" onClick={()=>setModal('account')}>Tạo cây để nhận quà hồi đáp</button></p>}
+      {!anonymous && !account && !guestTree && tree.ownerName && tree.kind==='personal' && <p><button className="secondary" onClick={()=>setModal('account')}>Tạo cây để nhận quà hồi đáp</button></p>}
       {!guestTree && returns>0 && <p>Quà đáp lễ đang chờ bạn. <button className="secondary" onClick={()=>setModal('account')}>Mở cây của tôi</button></p>}
       {revocable>0 && <p><button className="secondary" disabled={withdrawing} onClick={()=>void revokeContacts()}>Rút đồng ý liên hệ</button></p>}
       {contactRevoked && <p role="status">Đã rút đồng ý liên hệ.</p>}
@@ -701,6 +711,7 @@ function App() {
       <form onSubmit={async event=>{
         event.preventDefault()
         const form=new FormData(event.currentTarget)
+        if(Array.from(String(form.get('wish') ?? '').trim()).length>500){setError('Lời chúc hồi đáp tối đa 500 ký tự.');return}
         setError('');setBusy(true)
         try{
           const response=await fetch('/api/trees/'+slug+'/gifts/'+replyId+'/reply',{
@@ -711,7 +722,7 @@ function App() {
         }catch{setError('Chưa gửi được quà hồi đáp. Quà này có thể đã được hồi đáp.')}
         finally{setBusy(false)}
       }}>
-        <label>Lời chúc hồi đáp<textarea name="wish" maxLength={300} required rows={4}/></label>
+        <label>Lời chúc hồi đáp<textarea name="wish" maxLength={1000} required rows={4}/></label>
         <label>Kiểu hộp<select name="style">{giftStyles.map((label,index)=><option key={label} value={index}>{label}</option>)}</select></label>
         {error && <p role="alert">{error}</p>}
         <button className="primary" disabled={busy}>Gửi quà hồi đáp</button>
