@@ -8,7 +8,7 @@ type Env = Omit<Bindings, 'DB'> & {
   ASSETS: Fetcher
 }
 
-const mediaFiles = new Set(['/media/forest.webp','/media/forest-mobile.webp','/media/reveal.webp','/media/gift.glb'])
+const mediaFiles = new Set(['/media/forest.webp','/media/forest-mobile.webp','/media/reveal.webp','/media/gift.glb','/media/fir.glb','/media/forest-clearing.webp'])
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

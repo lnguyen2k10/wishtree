@@ -9,3 +9,9 @@
 | Biểu tượng UI | Lucide React | Giấy phép ISC đi kèm thư viện |
 
 Bốn ảnh trong gói bàn giao chỉ được dùng để đối chiếu bố cục, ánh sáng và chất liệu. Chúng không nằm trong build. Không có tài sản mua ngoài. Mô hình hộp quà có thể dựng lại từ `assets/build_gift.py`. Cảnh và ảnh quà dùng WebP, bao gồm bản crop dành riêng cho điện thoại.
+
+| Tài sản cảnh tương tác | Nguồn và giấy phép |
+| --- | --- |
+| `public/media/fir.glb` | Decorated Christmas Tree của tevy.dev, bản v1 LOD0, CC0 1.0. GLB dùng Meshopt và texture KTX2. [Nguồn](https://tevy.dev/models/christmas-tree) |
+| `public/media/forest-clearing.webp` | Nền rừng và tuần lộc được chỉnh riêng từ cảnh WishTree bằng ImageGen. Cây và hộp quà được hiển thị theo thời gian thực ở lớp trước. |
+| `public/media/basis/` | Basis Universal transcoder đi kèm Three.js, Apache 2.0. [Giấy phép](https://github.com/BinomialLLC/basis_universal/blob/master/LICENSE) |

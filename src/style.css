@@ -112,3 +112,10 @@ a.primary{text-decoration:none}
 }
 .inbox li:has(button){display:flex;gap:6px;flex-wrap:wrap}
 .gift-3d{height:min(39svh,365px);border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 52%,#3c2817,#111914 63%)}
+[data-live-scene="true"] .scenery{background-image:url('/media/forest-clearing.webp')}
+[data-phase="1"] .scenery{filter:brightness(.5)}
+[data-phase="2"] .scenery{filter:brightness(.85)}
+[data-phase="3"] .scenery,[data-phase="5"] .scenery{filter:brightness(1.2) saturate(1.05)}
+.cinematic-count{position:absolute;top:30%;left:50%;transform:translateX(-50%);font:clamp(4rem,12vw,9rem) Georgia,serif;color:#ffe4ad;text-shadow:0 0 45px #e29539}
+[data-phase="5"] .flare{animation:flare 1.75s .55s ease-out both}
+[data-phase="2"] .spiral i{animation-duration:1.5s;animation-iteration-count:2}

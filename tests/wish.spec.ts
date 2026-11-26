@@ -6,7 +6,8 @@ const gift = () => ({
   style:1, requestId:crypto.randomUUID(), guestKey:crypto.randomUUID()
 })
 
-test('mobile visitor can send a wish and share the tree', async ({page}) => {
+test('mobile visitor can send a wish and share the tree when the 3D model fails', async ({page}) => {
+  await page.route('**/media/fir.glb',route=>route.abort())
   await page.setViewportSize({width:390,height:844})
   await page.goto('/cay/giang-sinh')
   await expect(page.getByRole('heading',{level:1})).toBeVisible()
@@ -64,6 +65,7 @@ test('captures the desktop and mobile visual slice', async ({page}) => {
     await page.setViewportSize({width,height})
     await page.goto('/')
     await expect(page.getByRole('heading',{level:1})).toBeVisible()
+    await expect(page.locator('.app')).toHaveAttribute('data-live-scene','true',{timeout:20000})
     expect(await page.locator('body').evaluate(el => el.scrollWidth)).toBe(width)
     await page.screenshot({path:'docs/screenshots/' + name + '.jpg', fullPage:true, quality:88})
   }

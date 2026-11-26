@@ -30,7 +30,7 @@ npx wrangler deploy --dry-run
 
 ## Cloudflare
 
-Bản trực tuyến tạm thời chạy build `VITE_VISUAL_PREVIEW=1` và phục vụ cảnh, QR và hiệu ứng. Form gửi và tài khoản được ẩn ở chế độ này. Bản dùng dữ liệu cần các bước sau trong tài khoản Cloudflare và dự án Supabase dành riêng cho WishTree.
+Bản trực tuyến tạm thời chạy build `VITE_VISUAL_PREVIEW=1` và phục vụ cảnh, QR, hiệu ứng gửi thử và mở thử. Gửi thử chạy hoạt ảnh tại chỗ. Form gửi vào cơ sở dữ liệu và tài khoản được ẩn ở chế độ này. Bản dùng dữ liệu cần các bước sau trong tài khoản Cloudflare và dự án Supabase dành riêng cho WishTree.
 
 1. Áp dụng các migration theo thứ tự trong `supabase/migrations`. Không thêm schema `wishtree` vào danh sách schema công khai của Data API. Tạo một PostgreSQL login riêng cho Worker và cấp quyền truy cập riêng vào schema này bằng `docs/runtime-role.sql`.
 2. Tạo Hyperdrive cho kết nối PostgreSQL của login trên, tắt cache câu truy vấn để giữ nhất quán cho dữ liệu tài khoản và giờ mở quà. Đặt cấu hình `hyperdrive` của `wrangler.jsonc` với binding `HYPERDRIVE` và ID của tài nguyên mới.
@@ -42,7 +42,7 @@ Thử nghiệm Worker cục bộ chỉ xác minh đóng gói. Hiện chưa có t
 
 ## Giới hạn hiện tại
 
-- Cảnh thông, rừng và hươu được dựng sẵn với hiệu ứng động. Mô hình 3D PBR có tương tác hiện áp dụng cho hộp quà. Chất lượng thị giác cần được duyệt trên thiết bị mục tiêu.
+- Cây thông, vật trang trí và hộp quà dùng mô hình 3D. Rừng và hươu dùng nền dựng sẵn. Cảnh giảm mật độ điểm ảnh trên điện thoại và chuyển về ảnh tĩnh nếu WebGL lỗi. Chất lượng thị giác cần được duyệt trên thiết bị mục tiêu.
 - Chiến dịch hỗ trợ tạo cây, đặt giờ, link/QR, đếm lượt gửi và nhận quà đáp lễ, hộp quà và ẩn nội dung. Chưa có bộ nhận diện tuỳ biến, tồn kho, phân bổ giải thưởng, đổi thưởng hoặc hàng đợi. Phần thưởng có giá trị đang tắt.
 - Mã khôi phục dùng một lần và không có email phục hồi. Hộp thư hiển thị tối đa 100 hộp quà cũ nhất. Mã nhận quà khách và chìa khoá mở quà của khách nằm trong trình duyệt đã gửi.
 - Cảnh mai vàng Tết và các bài kiểm thử tải phân tán qua Cloudflare/Supabase còn ở giai đoạn sau.

@@ -9,14 +9,22 @@ import { AccountForm, type Account } from './account'
 import { Campaigns, claimReturns, pendingReturns, rememberReturn } from './campaign'
 import { Turnstile } from './turnstile'
 
+const ChristmasScene = lazy(()=>import('./christmas-scene'))
 const GiftModel = lazy(()=>import('./gift-model'))
-const giftImage = <img loading="lazy" className="gift-art" src="/media/reveal.webp" width="500" height="500"
+const giftImage = <img className="gift-art" src="/media/reveal.webp" width="500" height="500"
   alt="Hộp quà nhung mở ra trong ánh vàng"/>
 
 class GiftErrorBoundary extends Component<{children:ReactNode},{failed:boolean}> {
   state = {failed:false}
   static getDerivedStateFromError() { return {failed:true} }
   render() { return this.state.failed ? giftImage : this.props.children }
+}
+
+class SceneBoundary extends Component<{children:ReactNode; onFailure:()=>void},{failed:boolean}> {
+  state = {failed:false}
+  static getDerivedStateFromError() { return {failed:true} }
+  componentDidCatch() { this.props.onFailure() }
+  render() { return this.state.failed ? null : this.props.children }
 }
 
 const slug = location.pathname.match(/^\/cay\/([a-z0-9_-]+)\/?$/)?.[1] ?? 'giang-sinh'
@@ -54,6 +62,13 @@ function App() {
   const [qr, setQr] = useState('')
   const [copied, setCopied] = useState(false)
   const [model,setModel] = useState(false)
+  const [sceneReady,setSceneReady] = useState(false)
+  const [sceneMode,setSceneMode] = useState(true)
+  const [sent,setSent] = useState(0)
+  const [sendingAnimation,setSendingAnimation] = useState<'demo'|'live'|null>(null)
+  const [countdownFrame,setCountdownFrame] = useState(3)
+  const markSceneReady = useCallback(()=>setSceneReady(true),[])
+  const markSceneFailed = useCallback(()=>setSceneReady(false),[])
   const [phase, setPhase] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [openedWish, setOpenedWish] = useState('')
@@ -92,12 +107,33 @@ function App() {
       setModal('reveal')
       return
     }
-    const sequence = gsap.timeline({ onComplete: () => { setPlaying(false); setModal('reveal') } })
-    sequence.to({}, {duration: .85}).call(() => setPhase(2))
-      .to(scene.current, {scale: 1.1, duration: 1.6, ease: 'power2.inOut'}, '<')
-      .call(() => setPhase(3)).to({}, {duration: .9})
-    return () => { sequence.kill(); gsap.set(scene.current, {clearProps:'transform'}) }
+    const timers = [
+      window.setTimeout(()=>setCountdownFrame(2),1000),
+      window.setTimeout(()=>setCountdownFrame(1),2000),
+      window.setTimeout(()=>setPhase(2),3000),
+      window.setTimeout(()=>setPhase(3),6000),
+      window.setTimeout(()=>{
+        setPhase(4)
+        gsap.to(scene.current,{scale:1.08,duration:3,ease:'power2.inOut'})
+      },10000),
+      window.setTimeout(()=>setPhase(5),13000),
+      window.setTimeout(()=>{setPlaying(false);setModal('reveal')},18000),
+    ]
+    return () => {
+      timers.forEach(timer=>window.clearTimeout(timer))
+      gsap.killTweensOf(scene.current)
+      gsap.set(scene.current,{clearProps:'transform'})
+    }
   }, [playing])
+
+  useEffect(()=>{
+    if (!sendingAnimation) return
+    const timer=window.setTimeout(()=>{
+      setSendingAnimation(null)
+      if (sendingAnimation==='live') setModal('sent')
+    }, 1400)
+    return ()=>window.clearTimeout(timer)
+  },[sendingAnimation])
 
   const seconds = Math.max(0, Math.ceil((Date.parse(tree.opensAt) - now - offset) / 1000))
   const time = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
@@ -139,9 +175,13 @@ function App() {
         setReturns(pendingReturns().length)
         if (account) setReturns(await claimReturns())
       }
-      try { localStorage.setItem('wishtree:' + slug, JSON.stringify({id,guestKey:guestKey.current,turnstileToken:verification})) } catch {}
+      try { localStorage.setItem('wishtree:' + slug, JSON.stringify({id,guestKey:guestKey.current})) } catch {}
       void refresh().catch(() => {})
-      setModal('sent')
+      if (sceneReady && sceneMode && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setModal(null)
+        setSent(current=>current+1)
+        setSendingAnimation('live')
+      } else setModal('sent')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Mất kết nối. Vui lòng thử lại.') }
     finally { setBusy(false); setVerification(''); setVerificationAttempt(current=>current+1) }
   }
@@ -189,8 +229,11 @@ function App() {
   }
 
   function playReveal() {
+    const artwork=new Image()
+    artwork.src='/media/reveal.webp'
     setModel(false)
     setModal(null)
+    setCountdownFrame(3)
     setPhase(1)
     setPlaying(true)
     if (!muted) {
@@ -214,17 +257,24 @@ function App() {
     }
   }
 
-  return <div className="app" data-phase={playing ? phase : 0}>
-    <div className="scenery" ref={scene} aria-hidden="true"/>
+  return <div className="app" data-phase={playing ? phase : 0} data-live-scene={sceneReady && sceneMode} data-gift-sending={!!sendingAnimation}>
+    <div className="scenery" ref={scene} aria-hidden="true">
+      {sceneMode && <SceneBoundary onFailure={markSceneFailed}>
+        <Suspense fallback={null}>
+          <ChristmasScene phase={playing ? phase : 0} sent={sent} style={style} ready={markSceneReady} paused={!!modal}/>
+        </Suspense>
+      </SceneBoundary>}
+    </div>
     <div className="scrim" aria-hidden="true"/>
     <div className="snow" aria-hidden="true">{Array.from({length:27}, (_, i) =>
       <i key={i} style={{left:((i*37.17)%100)+'%', animationDelay:(-i*.73)+'s', animationDuration:(9+(i%7))+'s'}}/>)}</div>
     {playing && <div className="reveal-effects" aria-live="polite">
       <div className="flare"/>
-      {phase===1 && <div className="spiral" aria-hidden="true">
+      {phase===1 && <div className="cinematic-count" aria-label={countdownFrame + ' giây'}>{countdownFrame}</div>}
+      {phase===2 && <div className="spiral" aria-hidden="true">
         {Array.from({length:32},(_,i)=><i key={i} style={{'--twist':i*24+'deg','--radius':(18+i*3.7)+'px','--delay':i*.022+'s','--height':i*5+'px'} as CSSProperties}/>)}
       </div>}
-      {phase===2 && <div className="fireworks" aria-hidden="true">
+      {phase===3 && <div className="fireworks" aria-hidden="true">
         {[0,1,2].map(group=><div key={group}>{Array.from({length:22},(_,i)=><i key={i}
           style={{'--direction':i*360/22+'deg','--distance':(55+(i*29)%110)+'px','--delay':group*.18+'s'} as CSSProperties}/>)}</div>)}
       </div>}
@@ -233,6 +283,8 @@ function App() {
     <header>
       <a href="/" className="brand"><TreePine size={22} strokeWidth={1.5}/><span>WishTree</span></a>
       <div className="header-actions">
+        {visualPreview && <button className="icon" aria-label={sceneMode?'Dùng ảnh tĩnh':'Bật cảnh 3D'}
+          aria-pressed={sceneMode} onClick={()=>{setSceneReady(false);setSceneMode(previous=>!previous)}}><TreePine size={18}/></button>}
         {!visualPreview && <button className="icon" aria-label="Cây của tôi" onClick={() => {setError('');setModal('account')}}><UserRound size={18}/></button>}
         <button className="icon" aria-pressed={!muted} aria-label={muted?'Bật âm thanh':'Tắt âm thanh'} onClick={() => setMuted(!muted)}>{muted?<VolumeX size={18}/>:<Volume2 size={18}/>}</button>
         <button className="secondary share" onClick={() => void share()}><Share2 size={16}/> <span>Chia sẻ cây</span></button>
@@ -250,9 +302,11 @@ function App() {
           {seconds > 0 && <div className="digits">{time.map((part,i) => <div key={i}><b>{String(part).padStart(2,'0')}</b><small>{['NGÀY','GIỜ','PHÚT','GIÂY'][i]}</small></div>)}</div>}
         </div>
         <div className="actions">
-          {!visualPreview && <button className="primary" onClick={openSend}><Gift size={19}/> Gửi lời chúc</button>}
+          {!visualPreview && <button className="primary" disabled={!!sendingAnimation || playing} onClick={openSend}><Gift size={19}/> Gửi lời chúc</button>}
+          {visualPreview && sceneReady && sceneMode && <button className="primary" disabled={!!sendingAnimation || playing}
+            onClick={()=>{setStyle(0);setSent(current=>current+1);setSendingAnimation('demo')}}><Gift size={19}/> Xem thử gửi quà</button>}
           {account && tree.ownsTree && <button className="secondary" onClick={() => void openInbox()}><Gift size={17}/> Quà của tôi</button>}
-          <button className="secondary" onClick={() => void reveal(visualPreview || seconds > 0)}><Sparkles size={17}/> {visualPreview || seconds > 0 ? 'Xem thử mở quà' : 'Mở quà'}</button>
+          <button className="secondary" disabled={!!sendingAnimation || playing} onClick={() => void reveal(visualPreview || seconds > 0)}><Sparkles size={17}/> {visualPreview || seconds > 0 ? 'Xem thử mở quà' : 'Mở quà'}</button>
         </div>
         <div className="tree-count"><span/> {visualPreview ? 'Bản xem thử đồ họa' : tree.giftCount.toLocaleString('vi-VN') + ' hộp quà trên cây'}</div>
       </section>
