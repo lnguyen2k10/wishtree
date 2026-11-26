@@ -434,6 +434,7 @@ test('owners publish and remove a tree background visible in a separate browser'
 })
 
 test('server-backed anonymous wishes support six wraps and 500 characters',async ({page,request})=>{
+  await page.route('**/media/fir.glb',route=>route.abort())
   await page.emulateMedia({reducedMotion:'reduce'})
   await page.goto('/cay/da-mo')
   await page.getByRole('button',{name:'Gửi lời chúc'}).click()
