@@ -582,3 +582,67 @@ test('campaign review, scheduling and pause gate real gift submissions',async ({
     expect((await send()).status()).toBe(409)
   }finally{await admin.close()}
 })
+
+test('admin user suspension revokes sessions and blocks account recovery until restored',async ({page,browser,request})=>{
+  const headers={Origin:origin}
+  const username='managed_'+crypto.randomUUID().slice(0,8)
+  const password='testing-tree-secret-123'
+  const registered=await page.request.post('/api/account/register',{headers,data:{username,password,displayName:'Tài khoản kiểm thử'}})
+  expect(registered.ok()).toBeTruthy()
+  const {slug,recoveryCode}=await registered.json()
+  expect((await page.request.get('/api/account/me')).ok()).toBeTruthy()
+  expect((await page.request.get('/api/admin/users')).status()).toBe(403)
+  expect((await request.get('/api/admin/overview')).status()).toBe(403)
+  expect((await request.get('/api/account/privacy')).status()).toBe(401)
+  await page.goto('/')
+  await page.getByRole('button',{name:'Cây của tôi',exact:true}).click()
+  await page.getByRole('button',{name:'Yêu cầu về dữ liệu'}).click()
+  await page.getByLabel('Loại yêu cầu').selectOption('correction')
+  const details='Xin chỉnh tên hiển thị cho '+username
+  await page.getByLabel('Nội dung yêu cầu').fill(details)
+  await page.getByRole('button',{name:'Gửi yêu cầu dữ liệu'}).click()
+  await expect(page.getByText(details,{exact:true})).toBeVisible()
+  expect((await page.request.post('/api/account/privacy',{headers,data:{kind:'correction',details}})).status()).toBe(409)
+
+  const administrator=await browser.newContext()
+  try{
+    expect((await administrator.request.post(origin+'/api/account/login',{headers,data:{
+      username:'review_admin',password:'fixture-review-password'
+    }})).ok()).toBeTruthy()
+    const admin=await administrator.newPage()
+    await admin.goto(origin+'/admin')
+    await expect(admin.getByText(/Đã kết nối cơ sở dữ liệu/)).toBeVisible()
+    await admin.getByRole('link',{name:'Yêu cầu dữ liệu'}).click()
+    const privacy=admin.locator('article').filter({hasText:details})
+    const responseText='Đã xác nhận và phản hồi yêu cầu.'
+    await privacy.getByLabel('Phản hồi sau khi xử lý').fill(responseText)
+    await privacy.getByRole('button',{name:'Đánh dấu đã xử lý'}).click()
+    await expect(privacy.getByText(/Đã xử lý/)).toBeVisible()
+    expect((await (await page.request.get('/api/account/privacy')).json()).requests).toMatchObject([{details,response:responseText}])
+    await admin.getByRole('link',{name:'Người dùng'}).click()
+    await admin.getByRole('searchbox',{name:'Tên đăng nhập hoặc tên hiển thị'}).fill(username)
+    await admin.getByRole('button',{name:'Tìm tài khoản'}).click()
+    const user=admin.locator('article').filter({hasText:'@'+username})
+    await expect(user).toBeVisible()
+    const response=await administrator.request.get(origin+'/api/admin/users?q='+username)
+    const {users}=await response.json()
+    expect(Object.keys(users[0]).sort()).toEqual(['displayName','id','isAdmin','suspendedAt','username'])
+    const status='/api/admin/users/'+users[0].id+'/status'
+    expect((await page.request.post(status,{headers,data:{suspended:true}})).status()).toBe(403)
+    await user.getByRole('button',{name:'Khóa tài khoản'}).click()
+    await user.getByRole('button',{name:'Xác nhận khóa'}).click()
+    await expect(user.getByText(/Đã khóa/)).toBeVisible()
+
+    expect((await page.request.get('/api/account/me')).status()).toBe(401)
+    expect((await page.request.get('/api/trees/'+slug+'/inbox')).status()).toBe(404)
+    expect((await request.post('/api/account/login',{headers,data:{username,password}})).status()).toBe(403)
+    expect((await request.post('/api/account/recover',{headers,data:{username,password,recoveryCode}})).status()).toBe(403)
+
+    await user.getByRole('button',{name:'Mở khóa tài khoản'}).click()
+    await user.getByRole('button',{name:'Xác nhận mở khóa'}).click()
+    await expect(user.getByText(/Đang hoạt động/)).toBeVisible()
+    expect((await page.request.get('/api/account/me')).status()).toBe(401)
+    expect((await page.request.post('/api/account/login',{headers,data:{username,password}})).ok()).toBeTruthy()
+    expect((await page.request.get('/api/account/me')).ok()).toBeTruthy()
+  }finally{await administrator.close()}
+})

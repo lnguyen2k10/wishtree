@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { AccountPrivacy } from './privacy-requests'
 import { RecoveryEmail } from './recovery-email'
 
 type Action = 'login' | 'register' | 'recover'
@@ -87,6 +88,7 @@ export function AccountForm({account,onLogout}: {account:Account|null;onLogout:(
       }}>Đăng xuất</button>
     </div>
     {account.emailAvailable && <RecoveryEmail verified={account.recoveryEmail}/>}
+    <AccountPrivacy/>
     {error && <p role="alert">{error}</p>}
   </>
 

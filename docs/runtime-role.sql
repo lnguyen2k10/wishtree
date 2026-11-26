@@ -23,3 +23,13 @@ grant select,insert on wishtree.campaign_review_events to wishtree_runtime;
 revoke update,delete on wishtree.campaign_review_events from wishtree_runtime;
 drop policy if exists runtime_access on wishtree.campaign_review_events;
 create policy runtime_access on wishtree.campaign_review_events to wishtree_runtime using (true) with check (true);
+
+grant select,insert on wishtree.account_admin_events to wishtree_runtime;
+revoke update,delete on wishtree.account_admin_events from wishtree_runtime;
+drop policy if exists runtime_access on wishtree.account_admin_events;
+create policy runtime_access on wishtree.account_admin_events to wishtree_runtime using (true) with check (true);
+
+grant select,insert,update on wishtree.privacy_requests to wishtree_runtime;
+revoke delete on wishtree.privacy_requests from wishtree_runtime;
+drop policy if exists runtime_access on wishtree.privacy_requests;
+create policy runtime_access on wishtree.privacy_requests to wishtree_runtime using (true) with check (true);

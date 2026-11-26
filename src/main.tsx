@@ -6,6 +6,8 @@ import QRCode from 'qrcode'
 import gsap from 'gsap'
 import './style.css'
 import { AccountForm, type Account } from './account'
+import { AdminPrivacy } from './privacy-requests'
+import { AdminOverview, AdminUsers } from './administration'
 import { CampaignAdmin } from './campaign-publication'
 import { Campaigns, claimReturns, pendingReturns, rememberReturn } from './campaign'
 import { Turnstile } from './turnstile'
@@ -844,4 +846,11 @@ function App() {
 const Wonderland = lazy(() => import('./wonderland/experience'))
 const showWonderland = ["/wonderland", "/wonderland/"].includes(location.pathname) ||
   (import.meta.env.VITE_WONDERLAND_REVIEW === '1' && location.pathname === '/')
-createRoot(document.getElementById('root')!).render(/^\/admin(?:\/campaigns)?\/?$/.test(location.pathname) ? <CampaignAdmin/> : showWonderland ? <Suspense fallback={null}><Wonderland/></Suspense> : <App/>)
+const adminPage=location.pathname.replace(/\/$/,'')
+createRoot(document.getElementById('root')!).render(
+  adminPage==='/admin' ? <AdminOverview/> :
+  adminPage==='/admin/users' ? <AdminUsers/> :
+  adminPage==='/admin/privacy' ? <AdminPrivacy/> :
+  adminPage==='/admin/campaigns' ? <CampaignAdmin/> :
+  showWonderland ? <Suspense fallback={null}><Wonderland/></Suspense> : <App/>
+)

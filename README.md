@@ -66,3 +66,9 @@ Bản đồ họa tạm thời đã tải lên bằng tùy chọn preview của 
 Chiến dịch mới bắt đầu ở bản nháp. Chủ cây gửi duyệt trong mục **Cây công ty**. Quản trị viên đăng nhập bằng tài khoản được cấp quyền và mở `/admin/campaigns`. Chủ cây lên lịch nhận lời chúc sau khi được duyệt. Cây nhận quà từ lúc bắt đầu cho tới giờ mở quà, hoặc tới lúc chủ cây hay quản trị viên tạm dừng.
 
 Áp dụng migration `campaign_publication_workflow` và cấu hình biến Worker `ADMIN_ACCOUNT_IDS` bằng danh sách UUID tài khoản quản trị, phân cách bằng dấu phẩy. API cục bộ dùng biến `WISHTREE_ADMIN_ACCOUNT_IDS`. Nhật ký ghi người thao tác và thời điểm chuyển trạng thái. Quyền duyệt chiến dịch độc lập với cờ bật voucher.
+
+## Quản trị tài khoản và yêu cầu dữ liệu
+
+Sau migration `account_administration`, quản trị viên dùng `/admin` để xem số liệu hệ thống, `/admin/users` để tìm và khóa hoặc mở khóa tài khoản, và `/admin/privacy` để phản hồi yêu cầu dữ liệu. Người dùng gửi yêu cầu từ mục **Cây của tôi**. Trạng thái đã xử lý lưu thời điểm, người xử lý và phản hồi. Thao tác phản hồi không tự sửa hoặc xóa dữ liệu.
+
+Khi khóa, phiên đang hoạt động bị thu hồi và tài khoản tạm thời không thể đăng nhập hoặc khôi phục mật khẩu. Mở khóa cho phép đăng nhập lại bằng phiên mới.

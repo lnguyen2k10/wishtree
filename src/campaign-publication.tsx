@@ -1,5 +1,6 @@
 import { useEffect,useState } from 'react'
 import type { FormEvent } from 'react'
+import { AdminLayout } from './admin-layout'
 import { timeInput } from './tree-settings'
 
 export const publicationLabels={
@@ -72,9 +73,7 @@ export function CampaignAdmin(){
     catch(error){setError(error instanceof Error?error.message:'Chưa cập nhật được chiến dịch.')}
     finally{setBusy(false)}
   }
-  return <main className="campaign-admin">
-    <a href="/">Về WishTree để đăng nhập</a>
-    <h1>Duyệt chiến dịch</h1>
+  return <AdminLayout title="Duyệt chiến dịch">
     {error && <p role="alert">{error}</p>}
     {!campaigns && !error && <p role="status">Đang tải chiến dịch…</p>}
     {campaigns?.length===0 && <p>Chưa có chiến dịch để duyệt.</p>}
@@ -93,5 +92,5 @@ export function CampaignAdmin(){
         {campaign.state==='scheduled' && <button className="secondary" disabled={busy} onClick={()=>void review(campaign.slug,'pause')}>Tạm dừng</button>}
       </div>
     </article>)}
-  </main>
+  </AdminLayout>
 }

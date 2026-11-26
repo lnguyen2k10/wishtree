@@ -141,7 +141,7 @@ routes.post('/api/claims',async c => {
        select a.id,t.slug from wishtree.sessions s
        join wishtree.accounts a on a.id=s.account_id and a.password_version=s.password_version
        join wishtree.trees t on t.owner_id=a.id and t.kind='personal'
-       where s.token_hash=$1 and s.expires_at>now()
+       where s.token_hash=$1 and s.expires_at>now() and a.suspended_at is null
      ), claimed as (
        update wishtree.return_claims r set claimed_at=now(),claimed_by=owner.id
        from owner where r.original_gift=$2 and r.token_hash=$3 and r.claimed_at is null

@@ -56,7 +56,7 @@ routes.post('/api/account/:action', async c => {
     const emailMethod=data.method==='email'
     const result = await c.env.DB.query(
       `with candidate as materialized (
-         select id,password_version from wishtree.accounts where username=$2 for update
+         select id,password_version from wishtree.accounts where username=$2 and suspended_at is null for update
        ), consumed as (
          delete from wishtree.recovery_codes r using candidate a
          where not $5 and r.code_hash=$1 and r.account_id=a.id returning r.account_id
@@ -110,14 +110,14 @@ routes.post('/api/account/:action', async c => {
     if (!result.rows[0]) return c.json({error:'username_taken'},409)
   } else {
     const result = await c.env.DB.query<{id:string; password_hash:string; display_name:string}>(
-      'select id,password_hash,display_name from wishtree.accounts where username=$1',[username])
+      'select id,password_hash,display_name from wishtree.accounts where username=$1 and suspended_at is null',[username])
     const account = result.rows[0]
     const [salt,stored] = (account?.password_hash ?? '0'.repeat(32) + ':' + '0'.repeat(64)).split(':')
     const derived = await derive(password,salt)
     if (!timingSafeEqual(derived,Buffer.from(stored,'hex')) || !account) return c.json({error:'invalid_credentials'},403)
     const inserted = await c.env.DB.query(
       `insert into wishtree.sessions(token_hash,account_id,expires_at,password_version)
-       select $1,id,now()+interval '7 days',password_version from wishtree.accounts where id=$2 and password_hash=$3 for update
+       select $1,id,now()+interval '7 days',password_version from wishtree.accounts where id=$2 and password_hash=$3 and suspended_at is null for update
        returning account_id`,[sessionHash,account.id,account.password_hash])
     if (!inserted.rows[0]) return c.json({error:'invalid_credentials'},403)
   }
@@ -134,7 +134,7 @@ routes.get('/api/account/me', async c => {
      from wishtree.sessions s join wishtree.accounts a on a.id=s.account_id and a.password_version=s.password_version
      join wishtree.trees t on t.owner_id=a.id and t.kind='personal'
      left join wishtree.account_emails e on e.account_id=a.id
-     where s.token_hash=$1 and s.expires_at>now()`,[await hash(token)])
+     where s.token_hash=$1 and s.expires_at>now() and a.suspended_at is null`,[await hash(token)])
   if (!result.rows[0]) return c.json({error:'unauthorized'},401)
   return c.json({...result.rows[0] as object,emailAvailable:recoveryEmailAvailable(c.env)})
 })
@@ -150,7 +150,7 @@ routes.post('/api/account/recovery-email/:action',async c=>{
     const code=randomBytes(32).toString('hex')
     const issued=await c.env.DB.query<{email:string}>(
       `update wishtree.account_emails e set reset_hash=$2,reset_expires_at=now()+interval '20 minutes',reset_sent_at=now()
-       from wishtree.accounts a where a.id=e.account_id and a.username=$1 and e.verified_email is not null
+       from wishtree.accounts a where a.id=e.account_id and a.username=$1 and a.suspended_at is null and e.verified_email is not null
        and (e.reset_sent_at is null or e.reset_sent_at<now()-interval '60 seconds') returning e.verified_email as email`,
       [data.username,await hash(code)])
     const email=issued.rows[0]?.email

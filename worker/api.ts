@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
+import administration from './administration.ts'
 import accounts, { cookie, ownerSessionHash } from './accounts.ts'
 import { hash, uuid } from './security.ts'
 import campaigns from './campaigns.ts'
@@ -56,6 +57,7 @@ api.onError((error, c) => {
   return c.json({error:'temporarily_unavailable'}, 503)
 })
 
+api.route('/',administration)
 api.route('/',accounts)
 api.route('/',campaigns)
 api.route('/',campaignPublication)
@@ -74,7 +76,7 @@ api.get('/api/trees/:slug', async c => {
       case when c.reward_mode='draw' and c.vouchers_enabled and $3 then c.draw_odds end as "drawOdds", exists(
       select 1 from wishtree.sessions s join wishtree.accounts a
       on a.id=s.account_id and a.password_version=s.password_version
-      where a.id=t.owner_id and s.token_hash=$2 and s.expires_at>now()
+      where a.id=t.owner_id and s.token_hash=$2 and s.expires_at>now() and a.suspended_at is null
     ) as "ownsTree", (t.ceremony_event_at=t.opens_at) is true as "ceremonySeen", t.title, t.opens_at as "opensAt", now() as now,
       (select count(*)::integer from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null) as "giftCount"
       from wishtree.trees t left join wishtree.accounts a on a.id=t.owner_id left join wishtree.campaigns c on c.tree_slug=t.slug where t.slug=$1 and t.kind<>'guest'
@@ -254,7 +256,7 @@ api.get('/api/trees/:slug/inbox', async c => {
      ),'[]'::json) as gifts
      from wishtree.trees t join wishtree.accounts a on a.id=t.owner_id
      join wishtree.sessions s on s.account_id=a.id and s.password_version=a.password_version
-     where t.slug=$1 and s.token_hash=$2 and s.expires_at>now()`,
+     where t.slug=$1 and s.token_hash=$2 and s.expires_at>now() and a.suspended_at is null`,
     [c.req.param('slug'),sessionHash,after,slot,state])
   if (!result.rows[0]) return c.json({error:'not_found'},404)
   return c.json(result.rows[0])
@@ -332,7 +334,7 @@ api.post('/api/trees/:slug/gifts/:id/hide', async c => {
        from wishtree.trees t join wishtree.accounts a on a.id=t.owner_id
        join wishtree.sessions s on s.account_id=a.id and s.password_version=a.password_version
        where t.slug=$1 and g.tree_slug=t.slug and g.id=$2 and g.hidden_at is null
-       and s.token_hash=$3 and s.expires_at>now()
+       and s.token_hash=$3 and s.expires_at>now() and a.suspended_at is null
        returning g.id,a.id as actor
      )
      insert into wishtree.audit_log (actor,gift_id,action)

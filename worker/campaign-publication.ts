@@ -3,13 +3,9 @@ import { getCookie } from 'hono/cookie'
 import type { Bindings } from './api.ts'
 import { cookie,ownerSessionHash } from './accounts.ts'
 import { validCampaign } from './campaigns.ts'
-import { uuid } from './security.ts'
+import { adminIds } from './admin-access.ts'
 
 const routes=new Hono<{Bindings:Bindings}>()
-
-function adminIds(value:string|undefined){
-  return (value ?? '').split(',').map(name=>name.trim()).filter(id=>uuid.test(id))
-}
 
 routes.get('/api/admin/campaigns',async c=>{
   const session=await ownerSessionHash(getCookie(c,cookie))
