@@ -1,0 +1,17 @@
+-- Run after creating the dedicated LOGIN role wishtree_runtime using a secret
+-- provisioning channel. This role is used exclusively by the WishTree Worker.
+grant usage on schema wishtree to wishtree_runtime;
+grant select,insert,update,delete on all tables in schema wishtree to wishtree_runtime;
+grant usage,select on all sequences in schema wishtree to wishtree_runtime;
+
+do $$
+declare
+  tbl text;
+begin
+  foreach tbl in array array[
+    'trees','gifts','accounts','sessions','recovery_codes','campaigns','return_claims','audit_log'
+  ] loop
+    execute format('drop policy if exists runtime_access on wishtree.%I',tbl);
+    execute format('create policy runtime_access on wishtree.%I to wishtree_runtime using (true) with check (true)',tbl);
+  end loop;
+end $$;
