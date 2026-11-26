@@ -647,3 +647,61 @@ test('admin user suspension revokes sessions and blocks account recovery until r
     expect((await page.request.get('/api/account/me')).ok()).toBeTruthy()
   }finally{await administrator.close()}
 })
+
+test('only the recipient can report an opened wish and admin review hides the gift',async ({page,browser,request})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.route('**/media/fir.glb',route=>route.abort())
+  const headers={Origin:origin}
+  const owner=await page.request.post('/api/account/register',{headers,data:{
+    username:'report_'+crypto.randomUUID().slice(0,8),displayName:'Người nhận',password:'testing-tree-secret-123'
+  }})
+  expect(owner.ok()).toBeTruthy()
+  const {slug}=await owner.json()
+  const tree='/api/trees/'+slug
+  const message='Lời chúc cần xem xét '+crypto.randomUUID()
+  const send=await request.post(tree+'/gifts',{headers,data:{...gift(),wish:message}})
+  expect(send.status()).toBe(201)
+  const {id,slot}=await send.json()
+  const report=tree+'/gifts/'+id+'/report'
+  const body={headers,data:{reason:'spam'}}
+  expect((await page.request.post(report,body)).status()).toBe(404)
+  expect((await page.request.post(tree+'/settings',{headers,data:{
+    title:'Cây thử kiểm duyệt',theme:'christmas',opensAt:new Date(Date.now()-1000).toISOString()
+  }})).ok()).toBeTruthy()
+  await page.goto('/cay/'+slug)
+  await page.getByRole('button',{name:'Quà của tôi'}).click()
+  await page.getByRole('button',{name:/Quà 1/}).click()
+  await expect(page.getByText(message,{exact:true})).toBeVisible()
+  expect((await request.post(report,body)).status()).toBe(404)
+  expect((await page.request.get('/api/admin/moderation')).status()).toBe(403)
+  await page.getByText('Báo cáo lời chúc',{exact:true}).click()
+  await page.getByRole('button',{name:'Gửi báo cáo'}).click()
+  await expect(page.getByText(/Đã ghi nhận báo cáo/)).toBeVisible()
+  expect((await page.request.post(report,body)).status()).toBe(409)
+  const {reports}=await (await page.request.get('/api/account/wish-reports')).json()
+  expect(reports).toHaveLength(1)
+  expect(reports[0]).toMatchObject({reason:'spam',outcome:null})
+  expect(JSON.stringify(reports)).not.toContain(message)
+  expect((await page.request.post('/api/admin/moderation/'+reports[0].id+'/review',{
+    headers,data:{outcome:'hidden'}
+  })).status()).toBe(403)
+
+  const administrator=await browser.newContext()
+  try{
+    expect((await administrator.request.post(origin+'/api/account/login',{headers,data:{
+      username:'review_admin',password:'fixture-review-password'
+    }})).ok()).toBeTruthy()
+    const admin=await administrator.newPage()
+    await admin.goto(origin+'/admin/moderation')
+    const card=admin.locator('article').filter({hasText:message})
+    await card.getByRole('button',{name:'Ẩn lời chúc',exact:true}).click()
+    await expect(card.getByText(/Đã ẩn lời chúc/)).toBeVisible()
+    const after=await (await page.request.get('/api/account/wish-reports')).json()
+    expect(after.reports[0]).toMatchObject({outcome:'hidden',reviewedAt:expect.any(String)})
+    expect((await (await request.get(tree+'/scene')).json()).gifts).not.toContainEqual(expect.objectContaining({s:slot}))
+    expect((await page.request.post(tree+'/gifts/'+id+'/reveal',{headers,data:{}})).status()).toBe(404)
+    expect((await administrator.request.post(origin+'/api/admin/moderation/'+reports[0].id+'/review',{
+      headers,data:{outcome:'dismissed'}
+    })).status()).toBe(409)
+  }finally{await administrator.close()}
+})

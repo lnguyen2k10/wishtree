@@ -2,7 +2,7 @@ import { useEffect,useState } from 'react'
 import type { FormEvent } from 'react'
 import { AdminLayout } from './admin-layout'
 
-type Metrics={checkedAt:string;accounts:number;suspended:number;campaigns:number;pending:number;receiving:number}
+type Metrics={checkedAt:string;accounts:number;suspended:number;campaigns:number;pending:number;receiving:number;pendingReports:number}
 type User={id:string;username:string;displayName:string;suspendedAt:string|null;isAdmin:boolean}
 
 async function loadAdmin<T>(path:string,options?:RequestInit):Promise<T>{
@@ -36,6 +36,7 @@ export function AdminOverview(){
         <div><dt>Chiến dịch</dt><dd>{metrics.campaigns}</dd></div>
         <div><dt>Chờ duyệt</dt><dd>{metrics.pending}</dd></div>
         <div><dt>Đang nhận quà</dt><dd>{metrics.receiving}</dd></div>
+        <div><dt>Báo cáo chờ xem xét</dt><dd>{metrics.pendingReports}</dd></div>
       </dl>
       <p className="privacy">Hiện chưa có số liệu hàng đợi.</p>
     </>}

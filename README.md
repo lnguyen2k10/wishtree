@@ -72,3 +72,7 @@ Chiến dịch mới bắt đầu ở bản nháp. Chủ cây gửi duyệt tron
 Sau migration `account_administration`, quản trị viên dùng `/admin` để xem số liệu hệ thống, `/admin/users` để tìm và khóa hoặc mở khóa tài khoản, và `/admin/privacy` để phản hồi yêu cầu dữ liệu. Người dùng gửi yêu cầu từ mục **Cây của tôi**. Trạng thái đã xử lý lưu thời điểm, người xử lý và phản hồi. Thao tác phản hồi không tự sửa hoặc xóa dữ liệu.
 
 Khi khóa, phiên đang hoạt động bị thu hồi và tài khoản tạm thời không thể đăng nhập hoặc khôi phục mật khẩu. Mở khóa cho phép đăng nhập lại bằng phiên mới.
+
+## Kiểm duyệt lời chúc
+
+Sau migration `wish_reports`, chủ cây đã mở hộp quà có thể báo cáo lời chúc trong màn mở quà và xem kết quả tại **Cây của tôi**. Quản trị viên xử lý ở `/admin/moderation`. Khi quyết định ẩn, hộp biến mất khỏi cây và kho quà, còn trạng thái báo cáo giữ lại quyết định, người xử lý và thời điểm. Nội dung quà chỉ được đưa vào màn kiểm duyệt khi người nhận đã mở và báo cáo.

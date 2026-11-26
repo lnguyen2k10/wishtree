@@ -19,6 +19,7 @@ routes.get('/api/admin/overview',async c=>{
        (select count(*)::int from wishtree.accounts) as accounts,
        (select count(*)::int from wishtree.accounts where suspended_at is not null) as suspended,
        (select count(*)::int from wishtree.campaigns) as campaigns,
+       (select count(*)::int from wishtree.wish_reports where outcome is null) as "pendingReports",
        (select count(*)::int from wishtree.campaigns where publication_state='pending') as pending,
        (select count(*)::int from wishtree.campaigns c join wishtree.trees t on t.slug=c.tree_slug
         where c.publication_state='legacy' or (c.publication_state='scheduled' and c.starts_at<=now() and t.opens_at>now())) as receiving

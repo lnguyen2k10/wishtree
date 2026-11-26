@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
+import wishReports from './wish-reports.ts'
 import administration from './administration.ts'
 import accounts, { cookie, ownerSessionHash } from './accounts.ts'
 import { hash, uuid } from './security.ts'
@@ -57,6 +58,7 @@ api.onError((error, c) => {
   return c.json({error:'temporarily_unavailable'}, 503)
 })
 
+api.route('/',wishReports)
 api.route('/',administration)
 api.route('/',accounts)
 api.route('/',campaigns)

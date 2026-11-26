@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { AccountWishReports } from './wish-reports'
 import { AccountPrivacy } from './privacy-requests'
 import { RecoveryEmail } from './recovery-email'
 
@@ -89,6 +90,7 @@ export function AccountForm({account,onLogout}: {account:Account|null;onLogout:(
     </div>
     {account.emailAvailable && <RecoveryEmail verified={account.recoveryEmail}/>}
     <AccountPrivacy/>
+    <AccountWishReports/>
     {error && <p role="alert">{error}</p>}
   </>
 

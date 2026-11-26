@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import gsap from 'gsap'
 import './style.css'
 import { AccountForm, type Account } from './account'
+import { AdminModeration, WishReport } from './wish-reports'
 import { AdminPrivacy } from './privacy-requests'
 import { AdminOverview, AdminUsers } from './administration'
 import { CampaignAdmin } from './campaign-publication'
@@ -162,6 +163,7 @@ function App() {
   const ceremonyRequest=useRef(false)
   const ceremony=stageMotion?.kind==='ceremony'
   const animationBusy=playing || ceremony || startingCeremony
+  const [reportGift,setReportGift]=useState('')
   const [openedWish, setOpenedWish] = useState('')
   const [revealFromInbox,setRevealFromInbox]=useState(false)
   const [revealStyle,setRevealStyle]=useState(0)
@@ -509,6 +511,7 @@ function App() {
     setError('')
     setRevealFromInbox(Boolean(ownedId))
     setRevealStyle(inbox.find(g=>g.id===ownedId)?.style ?? (guestMode?sceneGifts[0]?.v ?? 0:style))
+    setReportGift('')
     setOpenedWish('')
     setOpenedSender('')
     setReplyId('');setReplySent(false)
@@ -528,6 +531,7 @@ function App() {
         if(!response.ok)throw new Error('Chưa thể mở hộp quà này.')
         const data=await response.json()
         setOpenedWish(data.wish)
+        if(ownedId && tree.ownsTree)setReportGift(ownedId)
         setOpenedSender(data.sender)
         if(Number.isInteger(data.style))setRevealStyle(data.style)
         const slot=Number.isInteger(data.slot)?data.slot:guestMode?sceneGifts[0]?.s ?? -1:-1
@@ -827,6 +831,7 @@ function App() {
         {openedSender && <p className="privacy">Từ {openedSender}</p>}
         {replyId && <button className="secondary" onClick={()=>setModal('reply')}>Gửi quà hồi đáp</button>}
         {replySent && <p role="status">Đã gửi quà hồi đáp.</p>}
+        {reportGift && <WishReport key={reportGift} slug={slug} id={reportGift}/>}
         {voucher && <div className="voucher" data-winner={voucher.mode==='draw'} role="status"><strong>{voucher.mode==='draw' ? 'Bạn đã trúng quà · ' : ''}{voucher.label}</strong>
           <p>{voucher.redeemed ? 'Voucher đã đổi' : 'Mã đổi: '+voucher.code}</p>
         </div>}
@@ -851,6 +856,7 @@ createRoot(document.getElementById('root')!).render(
   adminPage==='/admin' ? <AdminOverview/> :
   adminPage==='/admin/users' ? <AdminUsers/> :
   adminPage==='/admin/privacy' ? <AdminPrivacy/> :
+  adminPage==='/admin/moderation' ? <AdminModeration/> :
   adminPage==='/admin/campaigns' ? <CampaignAdmin/> :
   showWonderland ? <Suspense fallback={null}><Wonderland/></Suspense> : <App/>
 )
