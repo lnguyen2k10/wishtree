@@ -443,7 +443,7 @@ test('campaign owners can download a store QR as PDF',async ({page})=>{
   expect((await page.request.post('/api/campaigns/'+slug+'/locations',{headers,data:{label:'Quầy một'}})).ok()).toBeTruthy()
   await page.goto('/')
   await page.getByRole('button',{name:'Cây công ty'}).click()
-  await page.getByLabel('Chiến dịch',{exact:true}).selectOption(slug)
+  await page.getByRole('combobox',{name:'Chiến dịch',exact:true}).selectOption(slug)
   await page.getByRole('button',{name:'Điểm bán',exact:true}).click()
   await page.getByRole('button',{name:'QR Quầy một'}).click()
   await expect(page.getByRole('link',{name:'Tải QR PNG'})).toHaveAttribute('download','wishtree-qr.png')
