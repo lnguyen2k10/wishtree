@@ -45,7 +45,7 @@ export function branchAnchors(model:Group) {
   return points
 }
 
-function compactGift(source:Group) {
+export function compactGift(source:Group) {
   const byMaterial=new Map<Material,BufferGeometry[]>()
   source.updateMatrixWorld(true)
   source.traverse(node=>{

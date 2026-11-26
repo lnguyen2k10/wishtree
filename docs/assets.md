@@ -37,4 +37,4 @@ Bốn ảnh trong gói bàn giao chỉ được dùng để đối chiếu bố 
 | Âm thanh `src/wonderland/sound.ts` | Các nốt và nhịp hiệu ứng nguyên bản tổng hợp bằng Web Audio. Không dùng bản thu hoặc sample bên ngoài. |
 | Dự phòng `layer-gift.webp` | Hộp quà nguyên bản tạo bằng ImageGen, dùng theo điều khoản OpenAI. |
 
-Ở Gate 01, nền rừng và các lớp phong cảnh được dựng sẵn. Cây, ánh sáng, hạt và quà chuyển động trong cảnh WebGL. Giao diện có chế độ giảm chuyển động và dự phòng khi lỗi WebGL. Danh sách quà thử nghiệm lưu trên trình duyệt. Bộ phân bổ có 1.000 vị trí, sân khấu hiện vẽ tối đa 24 hộp mới nhất, các hộp trước đó vẫn mở được từ kho.
+Ở Gate 01, nền rừng và các lớp phong cảnh được dựng sẵn. Cây, ánh sáng, hạt và quà chuyển động trong cảnh WebGL. Giao diện có chế độ giảm chuyển động và dự phòng khi lỗi WebGL. Danh sách quà thử nghiệm lưu trên trình duyệt. Bộ phân bổ có 1.000 vị trí. Cảnh 3D vẽ các hộp theo nhóm vật liệu và tự giảm kích thước hộp khi tán dày. Kho quà giữ danh sách đầy đủ.

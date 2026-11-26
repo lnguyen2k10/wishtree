@@ -65,3 +65,8 @@
 .wl .wl-world{bottom:108px;top:40px}
 .wl[data-motion=open] .wl-world,.wl[data-motion=send] .wl-world,.wl[data-motion=ceremony] .wl-world{top:12px;bottom:78px}
 }
+@media(max-width:749px){
+.wl[data-panel]{--sheet-limit:min(50%,430px)}
+.wl[data-panel] .wl-world{bottom:calc(var(--sheet-limit) + 35px)}
+.wl[data-panel] .wl-sheet{max-height:var(--sheet-limit);overscroll-behavior:contain}
+}

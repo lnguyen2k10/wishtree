@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import { ArrowLeft, Gift, Sparkles, Volume2, VolumeX, X } from 'lucide-react'
 import { durations, loadLedger, skins, writeLedger, type Ledger, type Motion, type Parcel } from './contract'
@@ -30,6 +30,7 @@ export default function Wonderland(){
   const [muted,setMuted]=useState(true)
   const [still,setStill]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [renderStage,setRenderStage]=useState(true)
+  const showFallback=useCallback(()=>{setReady(false);setRenderStage(false)},[])
   const audio=useRef<AudioContext|null>(null)
   const sheet=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -104,11 +105,11 @@ export default function Wonderland(){
   }
   const changePanel=(next:Panel)=>{setError('');setPanel(next)}
   const visibleSkin=panel==='pick'||panel==='compose'?selected:null
-  return <main className="wl" data-rendered={ready} data-motion={motion?.kind} data-entered={entered}>
+  return <main className="wl" data-panel={panel ?? undefined} data-rendered={ready} data-motion={motion?.kind} data-entered={entered}>
     <div className="wl-world">
-      {entered && renderStage && <StageBoundary fallback={()=>{setReady(false);setRenderStage(false)}}><Suspense fallback={null}>
+      {entered && renderStage && <StageBoundary fallback={showFallback}><Suspense fallback={null}>
         <Stage motion={motion} selection={visibleSkin} parcels={ledger.parcels} paused={!!panel} still={still}
-          ready={()=>setReady(true)} onParcel={open}/>
+          ready={()=>setReady(true)} onParcel={open} onUnavailable={showFallback}/>
       </Suspense></StageBoundary>}
     </div>
     <div className="wl-shade" aria-hidden="true"/>
@@ -131,7 +132,7 @@ export default function Wonderland(){
     </section>}
     {motion && <section className="wl-film" aria-label={motionLabels[motion.kind]}>
       <p role="status">{motionLabels[motion.kind]}</p>
-      {motion.kind==='open' && <div aria-hidden="true" className="wl-envelope">✦</div>}
+      {!ready && motion.kind==='open' && <div aria-hidden="true" className="wl-envelope">✦</div>}
       {!ready && (motion.kind==='send'||motion.kind==='open') && <div aria-hidden="true" className="wl-fallback-gift"/>}
       {!ready && motion.kind==='ceremony' && <div aria-hidden="true" className="wl-fallback-sparks"/>}
       <button className="wl-secondary" onClick={()=>finish(motion)}>Bỏ qua</button>

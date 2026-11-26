@@ -1,11 +1,12 @@
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
-import { AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, MathUtils, Mesh, MeshStandardMaterial, PMREMGenerator, Points, PointLight, Vector3 } from 'three'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AdditiveBlending, Box3, BufferGeometry, CanvasTexture, Color, DoubleSide, Shape, Float32BufferAttribute, Group, LineSegments, MathUtils, Mesh, MeshStandardMaterial, PMREMGenerator, Points, PointLight, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { branchAnchors } from '../scene-slots'
+import { BranchGifts } from './branch-gifts'
+import { branchAnchors, compactGift } from '../scene-slots'
 import { skins, type Motion, type Parcel } from './contract'
 
 const {smoothstep,lerp}=MathUtils
@@ -64,16 +65,39 @@ function Gift({skin,opening=0}:{skin:number;opening?:number}){
   return <primitive object={model.item}/>
 }
 
-function Atmosphere({motion,low,still}:{motion:Motion|null;low:boolean;still:boolean}){
+function Envelope({ started }: { started: number }) {
+  const envelope = useRef<Group>(null)
+  const flap = useMemo(() => new Shape().moveTo(-.53,.33).lineTo(0,-.05).lineTo(.53,.33).closePath(), [])
+  useFrame(() => {
+    const progress = smoothstep((performance.now() - started) / 1000, 3.65, 5.55)
+    const item = envelope.current!
+    item.visible = progress > 0
+    item.position.set(0, .72 + 1.48 * progress, .26 + .78 * progress)
+    item.rotation.set(-.32 * (1-progress), -.34*progress, .24 * (1-progress))
+    item.scale.setScalar(.16 + .84 * progress)
+  })
+  return <group ref={envelope} visible={false}>
+    <mesh><boxGeometry args={[1.06,.66,.034]}/><meshStandardMaterial color="#ffe0a1" roughness={.57}/></mesh>
+    <mesh position={[0,0,.02]}><shapeGeometry args={[flap]}/><meshStandardMaterial color="#efba65" side={DoubleSide}/></mesh>
+    <mesh position={[0,-.045,.033]} rotation-x={Math.PI/2}><cylinderGeometry args={[.085,.085,.025,24]}/>
+      <meshStandardMaterial color="#a50b31" roughness={.52}/>
+    </mesh>
+    <mesh position={[0,-.045,.051]}><circleGeometry args={[.063,24]}/><meshStandardMaterial color="#ac2340"/></mesh>
+  </group>
+}
+
+function Atmosphere({motion,low,still,actor}:{motion:Motion|null;low:boolean;still:boolean;actor:React.RefObject<Group|null>}){
   const snow=useRef<Points>(null)
   const sparks=useRef<Points>(null)
-  const count=low?110:220
+  const streaks=useRef<LineSegments>(null)
+  const count=low?150:270
   const data=useMemo(()=>Array.from({length:count},(_,i)=>[
     ((i*1.137)%1-.5)*14,(i*.1731)%1*7,((i*.227)%1-.5)*5
   ]),[count])
   const snowGeo=useMemo(()=>new BufferGeometry().setAttribute('position',new Float32BufferAttribute(data.flat(),3)),[data])
   const sparkGeo=useMemo(()=>new BufferGeometry().setAttribute('position',new Float32BufferAttribute(new Float32Array(count*3),3)),[count])
-  useEffect(()=>()=>{snowGeo.dispose();sparkGeo.dispose()},[snowGeo,sparkGeo])
+  const streakGeo=useMemo(()=>new BufferGeometry().setAttribute('position',new Float32BufferAttribute(new Float32Array(count*6),3)),[count])
+  useEffect(()=>()=>{snowGeo.dispose();sparkGeo.dispose();streakGeo.dispose()},[snowGeo,sparkGeo,streakGeo])
   useFrame(({clock})=>{
     const elapsed=clock.elapsedTime
     const dt=motion?(performance.now()-motion.at)/1000:0
@@ -85,12 +109,21 @@ function Atmosphere({motion,low,still}:{motion:Motion|null;low:boolean;still:boo
     }
     const effect=sparks.current!
     const ceremony=motion?.kind==='ceremony'
-    const opening=motion?.kind==='open' && dt>=2.5
-    effect.visible=!still && ((ceremony && dt>=3 && dt<15) || opening)
+    const opening=motion?.kind==='open' && dt>=2.5 && dt<5.5
+    const sending=motion?.kind==='send' && dt>=.6 && dt<2.45 && actor.current
+    const lines=streaks.current!
+    effect.visible=!still && ((ceremony && dt>=3 && dt<15) || opening || !!sending)
+    lines.visible=effect.visible && !!((ceremony && dt>=9 && dt<14.5) || opening)
     if(!effect.visible)return
     const position=effect.geometry.getAttribute('position')
+    const trail=lines.geometry.getAttribute('position')
     for(let i=0;i<count;i++){
-      if(ceremony && dt<9){
+      if(sending){
+        const {x,y,z}=sending.position
+        const phase=i/count*Math.PI*2
+        const radius=dt>1.8 ? .15+(dt-1.8)*.5 : .04+(i%19)*.012
+        position.setXYZ(i,x+Math.cos(phase)*radius,y+Math.sin(phase)*radius-(i%7)*.025,z+(i%9)*.05)
+      }else if(ceremony && dt<9){
         const h=(i/count+dt*.38)%1
         const turn=h*22+dt*1.6
         const r=(1-h)*1.35+.14
@@ -100,16 +133,25 @@ function Atmosphere({motion,low,still}:{motion:Motion|null;low:boolean;still:boo
         const progress=ceremony?((dt-9+batch*.43)%1.75):Math.min(2,(dt-2.5))
         const theta=i*2.399963
         const radius=(.35+(i*7%19)/12)*progress
-        const cx=ceremony?[-2.4,2.2,.36][batch]:0
-        const cy=ceremony?[4.26,4.8,5.34][batch]:2.75
-        position.setXYZ(i,cx+Math.cos(theta)*radius,cy+Math.sin(theta)*radius-progress*progress*.2,ceremony?-1.4:4.35+Math.sin(i)*.65*progress)
+        const cx=ceremony?(low?[-1.04,.99,.12]:[-2.4,2.2,.36])[batch]:0
+        const cy=ceremony?[4.42,4.7,5.2][batch]:2.6
+        const x=cx+Math.cos(theta)*radius
+        const y=cy+Math.sin(theta)*radius-progress*progress*.2
+        const z=ceremony?-1.4+Math.sin(i)*.38:4.35+Math.sin(i)*.65*progress
+        position.setXYZ(i,x,y,z)
+        trail.setXYZ(i*2,x,y,z)
+        trail.setXYZ(i*2+1,lerp(x,cx,.17),lerp(y,cy,.17),z-.05)
       }
     }
     position.needsUpdate=true
+    if(lines.visible)trail.needsUpdate=true
   })
   return <>
     <points ref={snow} geometry={snowGeo} frustumCulled={false}><pointsMaterial color="#d9ebff" transparent opacity={.65} size={.023} depthWrite={false}/></points>
-    <points ref={sparks} geometry={sparkGeo} visible={false} frustumCulled={false}><pointsMaterial color="#ffca57" transparent opacity={.95} size={.048} blending={AdditiveBlending} depthWrite={false}/></points>
+    <points ref={sparks} geometry={sparkGeo} visible={false} frustumCulled={false}><pointsMaterial color="#ffca57" transparent opacity={.95} size={.075} toneMapped={false} blending={AdditiveBlending} depthWrite={false}/></points>
+    <lineSegments ref={streaks} geometry={streakGeo} visible={false} frustumCulled={false}>
+      <lineBasicMaterial color="#ffb644" toneMapped={false} transparent opacity={.55} blending={AdditiveBlending} depthWrite={false}/>
+    </lineSegments>
   </>
 }
 
@@ -138,13 +180,19 @@ function TreeLights({anchors}:{anchors:Vector3[]}){
 }
 
 type Props={motion:Motion|null;selection:number|null;parcels:Parcel[];ready:()=>void;
-  onParcel:(parcel:Parcel)=>void;paused:boolean;still:boolean}
+  onParcel:(parcel:Parcel)=>void;paused:boolean;still:boolean;onUnavailable:()=>void}
 
-function Scene({motion,selection,parcels,ready,onParcel,paused,still}:Props){
+function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailable}:Props){
   const {gl,scene,viewport,size}=useThree()
+  useEffect(()=>{
+    const canvas=gl.domElement
+    canvas.addEventListener('webglcontextlost',onUnavailable)
+    return ()=>canvas.removeEventListener('webglcontextlost',onUnavailable)
+  },[gl,onUnavailable])
   const loader=useMemo(()=>new KTX2Loader().setTranscoderPath('/media/basis/').setWorkerLimit(1).detectSupport(gl),[gl])
   const spruce=useLoader(GLTFLoader,'/media/fir.glb',loaderInstance=>loaderInstance.setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(loader))
   const low=size.width<750
+  const giftScale=.092/Math.sqrt(Math.max(1,parcels.length/110))
   const model=useMemo(()=>{
     const root=spruce.scene.clone(true)
     const b=new Box3().setFromObject(root)
@@ -164,6 +212,15 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still}:Props){
     })
     return {root,materials}
   },[spruce])
+  const giftSource=useLoader(GLTFLoader,'/media/gift.glb')
+  const branchParts=useMemo(()=>compactGift(giftSource.scene).flatMap(part=>{
+    if(part.material instanceof MeshStandardMaterial)return [{...part,material:part.material}]
+    part.geometry.dispose()
+    part.material.dispose()
+    return []
+  }),[giftSource])
+  useEffect(()=>()=>branchParts.forEach(({geometry,material})=>{geometry.dispose();material.dispose()}),[branchParts])
+  const attached=useMemo(()=>parcels.filter(item=>item.id!==motion?.parcel?.id),[parcels,motion?.parcel?.id])
   const anchors=useMemo(()=>branchAnchors(model.root),[model])
   const readyEffect=useRef(false)
   useEffect(()=>()=>{
@@ -194,23 +251,27 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still}:Props){
     camera.position.set(still?0:Math.sin(clock.elapsedTime*.22)*.16+celebration*.45,2.58,z+intro*1.15+celebration*.65)
     camera.lookAt(target)
     if(trunk.current)trunk.current.rotation.y=still ? 0 : Math.sin(clock.elapsedTime*.37)*.049
-    if(keyLight.current)keyLight.current.intensity=20+(kind==='ceremony' && t>=6?48*celebration:0)+(open && t>2.5?70:0)
+    if(keyLight.current){
+      const flare=open ? smoothstep(t,1.6,2.6)*(1-smoothstep(t,3.2,5.4)) : 0
+      keyLight.current.position.set(.3,flare ? 2.45 : 2.6,flare ? 5 : 2.9)
+      keyLight.current.intensity=20+(kind==='ceremony' && t>=6?48*celebration:0)+flare*42
+    }
     const moving=actor.current
     if(!moving)return
     const branch=gift ? anchors[gift.slot]?.clone().applyAxisAngle(up,trunk.current?.rotation.y ?? 0) : undefined
     if(kind==='send' && branch){
       const p=smoothstep(t,.60,1.8)
       moving.position.set(lerp(-.23,branch.x,p),lerp(2.05,branch.y,p)+Math.sin(p*Math.PI)*1.03,lerp(4.2,branch.z,p))
-      moving.scale.setScalar(lerp(.51,.092,p)*(t>1.8?1+Math.sin((t-1.8)*15)*.08:1))
+      moving.scale.setScalar(lerp(.51,giftScale,p)*(t>1.8?1+Math.sin((t-1.8)*15)*.08:1))
       moving.rotation.y=.38+p*3.2
     }else if(open){
       const p=smoothstep(t,0,1.2)
       moving.position.set(lerp(branch?.x ?? 0,0,p),lerp(branch?.y ?? 2.5,1.85,p),lerp(branch?.z ?? .8,4.55,p))
-      moving.scale.setScalar(lerp(.10,low?.61:.87,p))
+      moving.scale.setScalar(lerp(giftScale,low?.61:.87,p))
       moving.rotation.y=lerp(.8,.34,p)
     }else{
-      moving.position.set(0,1.68,4.35)
-      moving.scale.setScalar(low?.51:.67)
+      moving.position.set(low?.85:0,low?1.43:1.68,4.35)
+      moving.scale.setScalar(low?.31:.67)
       moving.rotation.y=still?.42:clock.elapsedTime*.45
     }
   })
@@ -219,27 +280,29 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still}:Props){
     <group ref={trunk}>
       <primitive object={model.root}/>
       <TreeLights anchors={anchors}/>
-      {parcels.slice(-24).filter(item=>item.id!==motion?.parcel?.id && anchors[item.slot]).map(item=>
-        <group key={item.id} position={anchors[item.slot]} scale={.092} rotation-y={.32}
-          onClick={event=>{event.stopPropagation();if(!paused && !motion)onParcel(item)}}>
-          <Gift skin={item.skin}/>
-        </group>
-      )}
+      <BranchGifts anchors={anchors} parcels={attached} parts={branchParts} giftScale={giftScale}
+        onOpen={parcel=>{if(!paused && !motion)onParcel(parcel)}}/>
     </group>
     {[[-.95,.36,.42],[-.37,1.07,.32],[.57,.76,.46],[1.02,.12,.28]].map(([x,z,scale],index)=>
       <group key={x} position={[x,.025,z]} rotation-y={index*.32-.35} scale={scale}><Gift skin={index===1?1:0}/></group>)}
     {activeSkin!==null && activeSkin!==undefined && <group ref={actor}>
       <Gift skin={activeSkin} opening={motion?.kind==='open'?motion.at:0}/>
-      {motion?.kind==='open' && <pointLight position={[0,1.24,.2]} intensity={12} color="#ffc366" distance={4}/>}
+      {motion?.kind==='open' && <Envelope started={motion.at}/>}
     </group>}
     <pointLight ref={keyLight} position={[.3,2.6,2.9]} color="#ffbb67" distance={10}/>
-    <Atmosphere motion={motion} low={low} still={still}/>
+    <Atmosphere motion={motion} low={low} still={still} actor={actor}/>
   </group>
 }
 
 export default function WonderlandStage(props:Props){
-  return <Canvas aria-hidden="true" camera={{position:[0,2.58,10.5],fov:35}}
-    dpr={[1,1.3]} gl={{alpha:true,antialias:true,powerPreference:'default'}}>
+  const [visible,setVisible]=useState(()=>!document.hidden)
+  useEffect(()=>{
+    const update=()=>setVisible(!document.hidden)
+    document.addEventListener('visibilitychange',update)
+    return ()=>document.removeEventListener('visibilitychange',update)
+  },[])
+  return <Canvas frameloop={visible && !props.still?'always':'demand'} aria-hidden="true" camera={{position:[0,2.58,10.5],fov:35}}
+    dpr={[1,1.25]} gl={{alpha:true,antialias:false,powerPreference:'default'}}>
     <hemisphereLight color="#d2e5ff" groundColor="#553027" intensity={1.4}/>
     <directionalLight position={[3,6,4]} color="#ffe1a3" intensity={2.15}/>
     <directionalLight position={[-3,4,-3]} color="#7cbfff" intensity={2.0}/>
