@@ -4,6 +4,7 @@ import { getCookie } from 'hono/cookie'
 import accounts, { cookie, ownerSessionHash } from './accounts.ts'
 import { hash, uuid } from './security.ts'
 import campaigns from './campaigns.ts'
+import campaignPublication from './campaign-publication.ts'
 import vouchers from './vouchers.ts'
 
 export interface Database {
@@ -15,6 +16,7 @@ type RateLimit = { limit(options: {key: string}): Promise<{success: boolean}> }
 export interface Bindings {
   DB: Database
   PUBLIC_ORIGIN?: string
+  ADMIN_ACCOUNT_IDS?: string
   WRITE_LIMIT?: RateLimit
   TURNSTILE_SECRET?: string
   TURNSTILE_SITE_KEY?: string
@@ -56,6 +58,7 @@ api.onError((error, c) => {
 
 api.route('/',accounts)
 api.route('/',campaigns)
+api.route('/',campaignPublication)
 api.route('/',vouchers)
 
 api.get('/api/health', c => c.json({status:'ok'}))
@@ -66,14 +69,18 @@ api.get('/api/trees/:slug', async c => {
   const sessionHash = await ownerSessionHash(getCookie(c,cookie))
   const result = await c.env.DB.query(
     `select t.kind,t.theme,t.backdrop,t.garland,t.music,t.tree_size as size,t.background_version as "backgroundVersion",a.display_name as "ownerName", c.brand_name as "brandName",c.brand_color as "brandColor",c.logo_url as "logoUrl",
-      c.participation_terms as terms,
+      c.participation_terms as terms,c.publication_state as "campaignState",c.starts_at as "campaignStartsAt",
+      (c.publication_state='legacy' or (c.publication_state='scheduled' and c.starts_at<=now() and t.opens_at>now())) as "campaignAccepting",
       case when c.reward_mode='draw' and c.vouchers_enabled and $3 then c.draw_odds end as "drawOdds", exists(
       select 1 from wishtree.sessions s join wishtree.accounts a
       on a.id=s.account_id and a.password_version=s.password_version
       where a.id=t.owner_id and s.token_hash=$2 and s.expires_at>now()
     ) as "ownsTree", (t.ceremony_event_at=t.opens_at) is true as "ceremonySeen", t.title, t.opens_at as "opensAt", now() as now,
       (select count(*)::integer from wishtree.gifts g where g.tree_slug=t.slug and g.hidden_at is null) as "giftCount"
-      from wishtree.trees t left join wishtree.accounts a on a.id=t.owner_id left join wishtree.campaigns c on c.tree_slug=t.slug where t.slug=$1 and t.kind<>'guest'`, [slug,sessionHash,c.env.LUCKY_DRAW_APPROVED==='1' && c.env.VOUCHERS_APPROVED==='1'])
+      from wishtree.trees t left join wishtree.accounts a on a.id=t.owner_id left join wishtree.campaigns c on c.tree_slug=t.slug where t.slug=$1 and t.kind<>'guest'
+        and (c.publication_state is null or c.publication_state in ('legacy','scheduled','paused') or exists(
+          select 1 from wishtree.active_sessions owner where owner.account_id=t.owner_id and owner.token_hash=$2
+        ))`, [slug,sessionHash,c.env.LUCKY_DRAW_APPROVED==='1' && c.env.VOUCHERS_APPROVED==='1'])
   if (!result.rows[0]) return c.json({error:'not_found'}, 404)
   return c.json({...result.rows[0] as object, turnstileSiteKey:c.env.TURNSTILE_SITE_KEY})
 })
@@ -83,8 +90,11 @@ api.get('/api/trees/:slug/background',async c=>{
   const version=c.req.query('v')
   if(!slugPattern.test(slug) || !version || !uuid.test(version))return c.json({error:'not_found'},404)
   const result=await c.env.DB.query<{photo:string}>(
-    `select background_photo as photo from wishtree.trees
-     where slug=$1 and background_version=$2 and kind in ('personal','campaign')`,[slug,version])
+    `select t.background_photo as photo from wishtree.trees t left join wishtree.campaigns c on c.tree_slug=t.slug
+     where t.slug=$1 and t.background_version=$2 and t.kind in ('personal','campaign')
+       and (c.publication_state is null or c.publication_state in ('legacy','scheduled','paused') or exists(
+         select 1 from wishtree.active_sessions s where s.account_id=t.owner_id and s.token_hash=$3
+       ))`,[slug,version,await ownerSessionHash(getCookie(c,cookie))])
   const photo=result.rows[0]?.photo
   if(!photo)return c.json({error:'not_found'},404)
   const bytes=Uint8Array.from(atob(photo.slice(23)),character=>character.charCodeAt(0))
@@ -144,7 +154,12 @@ api.post('/api/trees/:slug/gifts', async c => {
       select t.slug,$2,$3,$4,$5,$6,l.id,session.account_id,$10 from wishtree.trees t
       left join wishtree.active_sessions session on session.token_hash=$9
       left join wishtree.campaign_locations l on l.id=$7 and l.campaign_slug=t.slug
-      where t.slug=$1 and t.kind<>'guest'
+      where t.slug=$1 and t.kind<>'guest' and (
+        t.kind<>'campaign' or exists(select 1 from wishtree.campaigns allowed where allowed.tree_slug=t.slug
+          and (allowed.publication_state='legacy' or
+            (allowed.publication_state='scheduled' and allowed.starts_at<=now() and t.opens_at>now())) for share)
+        or exists(select 1 from wishtree.gifts prior where prior.tree_slug=t.slug and prior.request_id=$2 and prior.guest_hash=$3)
+      )
       on conflict (tree_slug,request_id) do update set request_id=excluded.request_id
         where gift.guest_hash=excluded.guest_hash and gift.sender=excluded.sender
         and gift.wish=excluded.wish and gift.style=excluded.style and gift.anonymous=excluded.anonymous
@@ -365,7 +380,10 @@ api.post('/api/trees/:slug/settings',async c=>{
          select 1 from wishtree.gifts g where g.tree_slug=t.slug
        )) then t.opens_at else $4::timestamptz end
      from wishtree.active_sessions s where s.token_hash=$5 and s.account_id=t.owner_id
-     and t.slug=$1 and t.kind in ('personal','campaign') returning t.opens_at as "opensAt", t.tree_size as size, t.background_version as "backgroundVersion"`,
+     and t.slug=$1 and (t.kind='personal' or (t.kind='campaign' and exists(
+       select 1 from wishtree.campaigns publication where publication.tree_slug=t.slug
+       and publication.publication_state in ('legacy','draft') for no key update
+     ))) returning t.opens_at as "opensAt", t.tree_size as size, t.background_version as "backgroundVersion"`,
     [slug,title,data.theme,new Date(opensAt).toISOString(),session,backdrop,garland,music,size ?? null,photo!==undefined,photo ?? null,photo?crypto.randomUUID():null])
   if(!result.rows[0])return c.json({error:'not_found'},404)
   return c.json(result.rows[0])

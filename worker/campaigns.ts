@@ -24,7 +24,7 @@ routes.get('/api/campaigns', async c => {
   const result = await c.env.DB.query(
     `select t.slug,t.title,t.theme,t.opens_at as "opensAt",c.return_wish as "returnWish",
        c.brand_color as "brandColor",c.brand_name as "brandName",c.logo_url as "logoUrl",
-       c.participation_terms as terms,c.vouchers_enabled as "vouchersEnabled",stats.gifts,stats.claimed,
+       c.participation_terms as terms,c.publication_state as state,c.starts_at as "startsAt",c.vouchers_enabled as "vouchersEnabled",stats.gifts,stats.claimed,
        stats.opened,stats.hidden
      from wishtree.active_sessions s
      join wishtree.trees t on t.owner_id=s.account_id and t.kind='campaign'
@@ -104,7 +104,8 @@ routes.post('/api/campaigns', async c => {
            opens_at=case when t.opens_at<=now() or exists(select 1 from wishtree.gifts g where g.tree_slug=t.slug)
              then t.opens_at else $5::timestamptz end
          from wishtree.active_sessions s where t.slug=$2 and s.token_hash=$1 and s.account_id=t.owner_id
-         and t.kind='campaign' returning t.slug
+         and t.kind='campaign' and exists(select 1 from wishtree.campaigns publication where publication.tree_slug=t.slug
+           and publication.publication_state in ('legacy','draft') for no key update) returning t.slug
        )
        update wishtree.campaigns c set return_wish=$6,brand_name=$7,brand_color=$8,logo_url=$9,
          participation_terms=case when exists(select 1 from wishtree.gifts g where g.tree_slug=c.tree_slug)
@@ -198,7 +199,12 @@ routes.post('/api/campaigns/:slug/visit',async c=>{
   if(!validCampaign(slug) || typeof data?.location!=='string' || !uuid.test(data.location))return c.body(null,204)
   const ip=c.req.header('CF-Connecting-IP') ?? 'local'
   if(c.env.WRITE_LIMIT && !(await c.env.WRITE_LIMIT.limit({key:'visit:'+ip})).success)return c.body(null,204)
-  await c.env.DB.query('update wishtree.campaign_locations set visits=visits+1 where campaign_slug=$1 and id=$2',[slug,data.location])
+  await c.env.DB.query(
+    `update wishtree.campaign_locations l set visits=l.visits+1
+     from wishtree.campaigns c join wishtree.trees t on t.slug=c.tree_slug
+     where l.campaign_slug=$1 and l.id=$2 and c.tree_slug=l.campaign_slug
+       and (c.publication_state='legacy' or
+         (c.publication_state='scheduled' and c.starts_at<=now() and t.opens_at>now()))`,[slug,data.location])
   return c.body(null,204)
 })
 

@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import gsap from 'gsap'
 import './style.css'
 import { AccountForm, type Account } from './account'
+import { CampaignAdmin } from './campaign-publication'
 import { Campaigns, claimReturns, pendingReturns, rememberReturn } from './campaign'
 import { Turnstile } from './turnstile'
 import { treeSizes, type TreeSize } from './tree-media'
@@ -47,7 +48,7 @@ const campaignLocation=new URLSearchParams(location.search).get('diem')
 const giftStyles = wraps.map(wrap=>wrap.name)
 const demoCampaign=visualPreview && slug==='thuong-hieu-demo'
 type Tree = {
-  title:string; opensAt:string; now:string; giftCount:number; theme:Theme; ownsTree?:boolean; kind?:string
+  title:string; opensAt:string; now:string; giftCount:number; theme:Theme; ownsTree?:boolean; kind?:string; campaignAccepting?:boolean|null; campaignState?:string|null; campaignStartsAt?:string|null
   turnstileSiteKey?:string; ownerName?:string|null; ceremonySeen?:boolean; brandName?:string|null; brandColor?:string|null
   logoUrl?:string|null; terms?:string|null; drawOdds?:number|null; sceneGifts?:SceneGift[]
   backdrop:Backdrop; garland:Garland; music:Music; size?:TreeSize; photo?:string|null; backgroundVersion?:string|null
@@ -289,6 +290,9 @@ function App() {
   },[playing,stageMotion])
 
   const seconds = Math.max(0, Math.ceil((Date.parse(tree.opensAt) - now - offset) / 1000))
+  const campaignCanReceive=tree.campaignState==='scheduled' && tree.campaignStartsAt
+    ? Date.parse(tree.campaignStartsAt)<=now+offset && seconds>0
+    : tree.campaignAccepting!==false
   const time = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
 
   function cancelDecoration(){
@@ -344,7 +348,11 @@ function App() {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({name:anonymous?undefined:name.current,anonymous,wish:wish.current,style,requestId:requestId.current,guestKey:guestKey.current,turnstileToken:verification,location:campaignLocation,contactConsent:contactAllowed,contactEmail:contactAllowed?contactEmail:undefined})
       })
-      if (!response.ok) throw new Error(response.status === 429 ? 'Bạn gửi quá nhanh. Hãy thử lại sau.' : 'Chưa gửi được lời chúc. Vui lòng thử lại.')
+      if (!response.ok) {
+        if(tree.kind==='campaign' && response.status===409)void refresh().catch(()=>{})
+        throw new Error(response.status===429?'Bạn gửi quá nhanh. Hãy thử lại sau.'
+          : 'Chưa gửi được lời chúc. Vui lòng thử lại.')
+      }
       const {id,slot,returnGift,guestTree:temporary} = await response.json()
       setLanded(typeof slot==='number')
       if(!anonymous && !account && !returnGift && tree.kind==='personal' && tree.ownerName){
@@ -640,12 +648,12 @@ function App() {
             <span className="action-caption">{visualPreview?demoGifts.length:tree.giftCount} hộp quà</span>
           </div>
           <div className="actions">
-            {!guestMode && <button className="primary" disabled={!!sendingAnimation || animationBusy || !!treeIssue} onClick={openSend}>
+            {!guestMode && <button className="primary" disabled={!!sendingAnimation || animationBusy || !!treeIssue || (tree.kind==='campaign' && !campaignCanReceive)} onClick={openSend}>
               <Gift size={17}/> {visualPreview?'Xem thử gửi quà':'Gửi lời chúc'}
             </button>}
             {((account && tree.ownsTree) || (visualPreview && demoGifts.length>0)) && <button className="secondary"
               disabled={!!sendingAnimation || animationBusy} onClick={()=>void openInbox()}><Gift size={16}/> Quà của tôi</button>}
-            {((account && tree.ownsTree) || visualPreview) && <button className="secondary"
+            {((account && tree.ownsTree && (!tree.campaignState || ['legacy','draft'].includes(tree.campaignState))) || visualPreview) && <button className="secondary"
               disabled={!!sendingAnimation || animationBusy} onClick={()=>setModal('settings')}>{visualPreview?'Trang trí thử':'Trang trí cây'}</button>}
             {guestMode && !treeIssue && <button className="primary" onClick={()=>setModal('account')}>Giữ cây và quà</button>}
             {<button className="secondary"
@@ -657,6 +665,7 @@ function App() {
         </div>
         {!visualPreview && tree.ownsTree && tree.ceremonySeen && seconds===0 && <button className="secondary"
           disabled={animationBusy || !!sendingAnimation} onClick={()=>void startCeremony(true)}>Xem lại lễ khai mở</button>}
+        {tree.kind==='campaign' && !campaignCanReceive && <p role="status">Cây công ty hiện chưa nhận lời chúc.</p>}
         {!modal && error && <p role="alert">{error}</p>}
         {visualPreview && <p className="dock-foot">Dữ liệu xem thử lưu trên thiết bị này.</p>}
         {revocable>0 && <button className="secondary" disabled={withdrawing} onClick={()=>void revokeContacts()}>Rút đồng ý liên hệ</button>}
@@ -835,4 +844,4 @@ function App() {
 const Wonderland = lazy(() => import('./wonderland/experience'))
 const showWonderland = ["/wonderland", "/wonderland/"].includes(location.pathname) ||
   (import.meta.env.VITE_WONDERLAND_REVIEW === '1' && location.pathname === '/')
-createRoot(document.getElementById('root')!).render(showWonderland ? <Suspense fallback={null}><Wonderland/></Suspense> : <App/>)
+createRoot(document.getElementById('root')!).render(/^\/admin(?:\/campaigns)?\/?$/.test(location.pathname) ? <CampaignAdmin/> : showWonderland ? <Suspense fallback={null}><Wonderland/></Suspense> : <App/>)

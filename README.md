@@ -60,3 +60,9 @@ Thử nghiệm Worker cục bộ chỉ xác minh đóng gói. Hiện chưa có t
 ## Chi phí dự kiến
 
 Bản đồ họa tạm thời đã tải lên bằng tùy chọn preview của Wrangler. Chưa mua asset hoặc bật gói trả phí cho bản này. Mốc ước tính để lập ngân sách cho gói Workers Paid và Supabase Pro là **30 USD/tháng** trước thuế, chưa tính phần vượt hạn mức, lưu trữ, R2, hàng đợi và tên miền. Mốc tham khảo gồm Workers Paid từ 5 USD/tháng và Supabase Pro từ 25 USD/tháng. [Cloudflare](https://developers.cloudflare.com/workers/platform/pricing/) · [Supabase](https://supabase.com/pricing)
+
+## Duyệt cây công ty
+
+Chiến dịch mới bắt đầu ở bản nháp. Chủ cây gửi duyệt trong mục **Cây công ty**. Quản trị viên đăng nhập bằng tài khoản được cấp quyền và mở `/admin/campaigns`. Chủ cây lên lịch nhận lời chúc sau khi được duyệt. Cây nhận quà từ lúc bắt đầu cho tới giờ mở quà, hoặc tới lúc chủ cây hay quản trị viên tạm dừng.
+
+Áp dụng migration `campaign_publication_workflow` và cấu hình biến Worker `ADMIN_ACCOUNT_IDS` bằng danh sách UUID tài khoản quản trị, phân cách bằng dấu phẩy. API cục bộ dùng biến `WISHTREE_ADMIN_ACCOUNT_IDS`. Nhật ký ghi người thao tác và thời điểm chuyển trạng thái. Quyền duyệt chiến dịch độc lập với cờ bật voucher.

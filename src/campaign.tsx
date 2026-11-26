@@ -1,3 +1,4 @@
+import { CampaignPublication, type PublicationState } from './campaign-publication'
 import { CampaignReport } from './campaign-report'
 import { createQrPdf } from './qr-pdf'
 import { useEffect, useState } from 'react'
@@ -9,7 +10,7 @@ import { seasons } from './scene-catalog'
 type Campaign = {
   slug:string;title:string;theme:Theme;opensAt:string;returnWish:string
   brandName:string;brandColor:string;logoUrl:string|null;terms:string;vouchersEnabled:boolean
-  gifts:number;claimed:number;opened:number;hidden:number
+  gifts:number;claimed:number;opened:number;hidden:number;state:PublicationState;startsAt:string|null
 }
 const campaignPanels = {settings:'Thiết lập',locations:'Điểm bán',stock:'Kho quà',contacts:'Liên hệ',report:'Báo cáo'} as const
 type CampaignPanel=keyof typeof campaignPanels
@@ -58,6 +59,7 @@ export function Campaigns() {
       {campaigns.map(campaign=><option key={campaign.slug} value={campaign.slug}>{campaign.title}</option>)}
     </select></label>
     {active && <>
+      <CampaignPublication key={active.slug} campaign={active} refresh={refresh}/>
       <dl className="campaign-stats">
         <div><dt>Lời chúc</dt><dd>{active.gifts}</dd></div>
         <div><dt>Đã nhận</dt><dd>{active.claimed}</dd></div>
@@ -66,14 +68,14 @@ export function Campaigns() {
       </dl>
       <div className="campaign-links">
         <a className="secondary" href={'/cay/'+active.slug}>Mở cây và hộp thư</a>
-        <a className="secondary" href={'/cay/'+active.slug+'?trangtri=1'}>Trang trí trên cây</a>
+        {['legacy','draft'].includes(active.state) && <a className="secondary" href={'/cay/'+active.slug+'?trangtri=1'}>Trang trí trên cây</a>}
       </div>
       <nav className="campaign-nav" aria-label="Khu vực quản lý chiến dịch">
         {(Object.keys(campaignPanels) as CampaignPanel[]).map(item=><button key={item} type="button"
           aria-pressed={panel===item} disabled={busy} onClick={()=>setPanel(item)}>{campaignPanels[item]}</button>)}
       </nav>
     </>}
-    {panel==='settings' && <form key={selected} onSubmit={event=>void save(event)}>
+    {panel==='settings' && (!active || ['legacy','draft'].includes(active.state)) && <form key={selected} onSubmit={event=>void save(event)}>
       <label>Tên cây thương hiệu<input name="title" required maxLength={60} defaultValue={active?.title}/></label>
       <label>Mùa lễ<select name="theme" defaultValue={active?.theme ?? 'christmas'}>
         {Object.entries(seasons).map(([key,season])=><option value={key} key={key}>{season.name}</option>)}

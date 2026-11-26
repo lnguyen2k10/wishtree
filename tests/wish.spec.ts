@@ -1,10 +1,21 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type APIRequest, type APIRequestContext } from '@playwright/test'
 
 const origin = 'http://127.0.0.1:5173'
 const gift = () => ({
   name:'Minh', wish:'Chúc bạn một mùa Giáng sinh bình an.',
   style:1, requestId:crypto.randomUUID(), guestKey:crypto.randomUUID()
 })
+
+async function publishCampaign(owner:APIRequestContext,requests:APIRequest,slug:string){
+  const admin=await requests.newContext({baseURL:origin,extraHTTPHeaders:{Origin:origin}})
+  try{
+    expect((await admin.post('/api/account/login',{data:{username:'review_admin',password:'fixture-review-password'}})).ok()).toBeTruthy()
+    const path='/api/campaigns/'+slug+'/publication'
+    expect((await owner.post(path,{data:{action:'submit'}})).ok()).toBeTruthy()
+    expect((await admin.post(path,{data:{action:'approve'}})).ok()).toBeTruthy()
+    expect((await owner.post(path,{data:{action:'schedule',startsAt:new Date(Date.now()-1000).toISOString()}})).ok()).toBeTruthy()
+  }finally{await admin.dispose()}
+}
 
 test('mobile visitor can send a wish and share the tree when the 3D model fails', async ({page}) => {
   await page.route('**/media/fir.glb',route=>route.abort())
@@ -100,6 +111,7 @@ test('accounts, campaign tenant access and one-time return claims', async ({play
     const campaign = await brand.post('/api/campaigns',{data:{title:'Mùa tuyết',returnWish:'Cảm ơn bạn!',opensAt:'2027-12-01T12:00:00Z'}})
     expect(campaign.status()).toBe(201)
     const {slug:campaignSlug} = await campaign.json()
+    await publishCampaign(brand,playwright.request,campaignSlug)
     const data = gift()
     const sent = await request.post('/api/trees/'+campaignSlug+'/gifts',{data,headers:{Origin:origin}})
     expect(sent.status()).toBe(201)
@@ -193,6 +205,7 @@ test('store QR attributes visits and wishes to the correct campaign',async ({pla
     const campaign=await owner.post('/api/campaigns',{data:config})
     expect(campaign.status()).toBe(201)
     const {slug}=await campaign.json()
+    await publishCampaign(owner,playwright.request,slug)
     const loc=await owner.post('/api/campaigns/'+slug+'/locations',{data:{label:'Chi nhánh 1'}})
     expect(loc.status()).toBe(201)
     const {id}=await loc.json()
@@ -216,9 +229,9 @@ test('store QR attributes visits and wishes to the correct campaign',async ({pla
     expect(await (await owner.get(reportPath)).json()).toEqual({
       slug,qrVisits:1,qrSent:1,rows:[{id,label:'Chi nhánh 1',visits:1,sent:1,claimed:0,opened:0,allocated:0,redeemed:0}]
     })
-    expect((await owner.post('/api/campaigns',{data:{...config,slug,title:'Cây chi nhánh',opensAt:'2028-01-01T00:00:00Z'}})).status()).toBe(200)
+    expect((await owner.post('/api/campaigns',{data:{...config,slug,title:'Cây chi nhánh',opensAt:'2028-01-01T00:00:00Z'}})).status()).toBe(404)
     const renamed=await (await request.get('/api/trees/'+slug)).json()
-    expect(renamed.title).toBe('Cây chi nhánh')
+    expect(renamed.title).toBe(config.title)
     expect(Date.parse(renamed.opensAt)).toBe(Date.parse(config.opensAt))
   }finally{await owner.dispose()}
 })
@@ -237,6 +250,7 @@ test('voucher stock is allocated and redeemed once across concurrent requests',a
     })
     expect(campaign.status()).toBe(201)
     const {slug}=await campaign.json()
+    await publishCampaign(brand,playwright.request,slug)
     const merchant='/api/campaigns/'+slug+'/vouchers'
     expect((await brand.post(merchant+'/stock',{data:{codes:['TEST_VOUCHER_1'],label:'Quà kiểm thử'}})).status()).toBe(201)
     expect((await brand.post(merchant+'/draw-config',{data:{mode:'draw',odds:10000}})).status()).toBe(200)
@@ -510,4 +524,61 @@ test('the server starts a tree ceremony once and the owner can replay it',async 
   await replay.click()
   await skip.click()
   await expect(page.getByRole('dialog',{name:'Quà trên cây của tôi'})).toBeVisible()
+})
+
+test('campaign review, scheduling and pause gate real gift submissions',async ({page,browser,request})=>{
+  const headers={Origin:origin}
+  expect((await page.request.post('/api/account/register',{headers,data:{
+    username:'publish_'+crypto.randomUUID().slice(0,8),displayName:'Chủ chiến dịch',password:'testing-tree-secret-123'
+  }})).ok()).toBeTruthy()
+  const title='Đợt duyệt '+crypto.randomUUID().slice(0,6)
+  const campaign=await page.request.post('/api/campaigns',{headers,data:{
+    title,returnWish:'Hẹn gặp lại!',opensAt:new Date(Date.now()+86_400_000).toISOString()
+  }})
+  expect(campaign.status()).toBe(201)
+  const {slug}=await campaign.json()
+  const tree='/api/trees/'+slug
+  const path='/api/campaigns/'+slug+'/publication'
+  const send=(data=gift())=>request.post(tree+'/gifts',{headers,data})
+  expect((await request.get(tree)).status()).toBe(404)
+  expect((await send()).status()).toBe(409)
+  expect((await page.request.post(path,{headers,data:{action:'approve'}})).status()).toBe(404)
+
+  await page.goto('/')
+  await page.getByRole('button',{name:'Cây công ty'}).click()
+  await page.getByRole('combobox',{name:'Chiến dịch',exact:true}).selectOption(slug)
+  await page.getByRole('button',{name:'Gửi duyệt'}).click()
+  await expect(page.getByText('Chờ duyệt',{exact:true})).toBeVisible()
+
+  const admin=await browser.newContext()
+  try{
+    expect((await admin.request.post(origin+'/api/account/login',{headers,data:{
+      username:'review_admin',password:'fixture-review-password'
+    }})).ok()).toBeTruthy()
+    const panel=await admin.newPage()
+    await panel.goto(origin+'/admin/campaigns')
+    const card=panel.locator('article').filter({has:panel.getByRole('heading',{name:title})})
+    await card.getByRole('button',{name:'Duyệt chiến dịch'}).click()
+    await expect(card.getByText(/^Đã duyệt · Mở quà/)).toBeVisible()
+    expect((await send()).status()).toBe(409)
+    await page.reload()
+    await page.getByRole('button',{name:'Cây công ty'}).click()
+    await page.getByRole('combobox',{name:'Chiến dịch',exact:true}).selectOption(slug)
+    await page.getByRole('button',{name:'Lên lịch nhận lời chúc'}).click()
+    await expect(page.getByText('Đã lên lịch',{exact:true})).toBeVisible()
+    expect((await (await request.get(tree)).json()).campaignAccepting).toBe(true)
+    const payload=gift()
+    const accepted=await send(payload)
+    expect(accepted.status()).toBe(201)
+    await panel.reload()
+    await card.getByRole('button',{name:'Tạm dừng',exact:true}).click()
+    await expect(card.getByText(/^Tạm dừng · Mở quà/)).toBeVisible()
+    expect((await send()).status()).toBe(409)
+    expect(await (await send(payload)).json()).toEqual(await accepted.json())
+    expect((await page.request.post(path,{headers,data:{
+      action:'schedule',startsAt:new Date(Date.now()+3_600_000).toISOString()
+    }})).status()).toBe(200)
+    expect((await (await request.get(tree)).json()).campaignAccepting).toBe(false)
+    expect((await send()).status()).toBe(409)
+  }finally{await admin.close()}
 })

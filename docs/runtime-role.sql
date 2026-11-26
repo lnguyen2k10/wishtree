@@ -18,3 +18,8 @@ end $$;
 
 grant execute on function wishtree.open_voucher(uuid,text,integer,boolean) to wishtree_runtime;
 grant execute on function wishtree.assign_scene_slot() to wishtree_runtime;
+
+grant select,insert on wishtree.campaign_review_events to wishtree_runtime;
+revoke update,delete on wishtree.campaign_review_events from wishtree_runtime;
+drop policy if exists runtime_access on wishtree.campaign_review_events;
+create policy runtime_access on wishtree.campaign_review_events to wishtree_runtime using (true) with check (true);
