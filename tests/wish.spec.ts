@@ -457,7 +457,7 @@ test('server-backed anonymous wishes support six wraps and 500 characters',async
   await expect(page.getByText('Từ Ẩn danh')).toBeVisible()
   const card=page.getByRole('article',{name:'Thiệp lời chúc'})
   await expect(card.getByRole('img',{name:'Rừng Giáng sinh'})).toBeVisible()
-  await expect(card.getByText(/Gửi từ.*Lời chúc gửi trực tiếp/)).toBeVisible()
+  await expect(card.getByText(/Nguồn · Gửi trực tiếp/)).toBeVisible()
   const music=card.getByRole('button',{name:/Nghe nhạc kèm thiệp/})
   await music.click()
   await expect(card.getByRole('button',{name:/Dừng nhạc kèm thiệp/})).toHaveAttribute('aria-pressed','true')

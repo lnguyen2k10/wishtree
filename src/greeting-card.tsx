@@ -31,7 +31,7 @@ export function GreetingCard({wish,sender,media,theme,sample}:{
       <Sparkles size={21} aria-hidden="true"/>
       <div className="greeting-meta">
         {sender && <p>Từ {sender}</p>}
-        {media.source && <p><span>Gửi từ</span> {media.source}</p>}
+        {media.source && <p><span>Nguồn ·</span> {media.source}</p>}
       </div>
       <blockquote className="wish">{wish}</blockquote>
       {sample && <p className="greeting-sample">Lời chúc xem thử</p>}

@@ -295,7 +295,7 @@ api.post('/api/trees/:slug/gifts/:id/reveal', async c => {
           (select source.title from wishtree.gifts original join wishtree.trees source on source.slug=original.tree_slug
            where original.id=g.reply_to),
           (select label from wishtree.campaign_locations where id=g.location_id),
-          'Lời chúc gửi trực tiếp'
+          'Gửi trực tiếp'
         ) as source,
         (t.kind='personal' and not g.anonymous and t.owner_id is not null and g.sender_account_id is not null and
           g.sender_account_id<>t.owner_id and g.reply_to is null and not exists(
