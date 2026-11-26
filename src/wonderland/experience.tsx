@@ -182,6 +182,7 @@ export default function Wonderland(){
     <div className="wl-shade" aria-hidden="true"/>
     <header className="wl-header">
       <span className="wl-brand"><Sparkles size={19}/> WishTree</span>
+        {import.meta.env.VITE_VISUAL_PREVIEW==='1' && <a className="wl-secondary wl-company" href="/cay/thuong-hieu-demo">Cây công ty mẫu</a>}
       <button className="wl-icon" onClick={toggleAudio} aria-label={muted?'Bật âm thanh':'Tắt âm thanh'}>{muted?<VolumeX size={19}/>:<Volume2 size={19}/>}</button>
     </header>
     {!entered && <section className="wl-intro">
