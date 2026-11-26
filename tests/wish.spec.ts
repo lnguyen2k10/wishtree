@@ -333,6 +333,7 @@ test('only the personal tree owner can send a single reply to a linked guest',as
 })
 
 test('a guest sends to a real personal tree and the owner opens the same gift after reload',async ({page,request})=>{
+  await page.route('**/media/fir.glb',route=>route.abort())
   await page.emulateMedia({reducedMotion:'reduce'})
   const headers={Origin:origin}
   const owner=await page.request.post('/api/account/register',{headers,data:{
