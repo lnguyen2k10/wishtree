@@ -7,10 +7,10 @@ import { backdrops, seasons } from './scene-catalog'
 type Point=[number,number]
 type LayerProps={
   theme:Theme; backdrop:Backdrop; garland:Garland; gifts:SceneGift[]; landing:number|null
-  phase:number; style:number; visibleTree:boolean; onReady:(count:number)=>void
+  phase:number; style:number; visibleTree:boolean; hideBackdrop?:boolean; onReady:(count:number)=>void
 }
 
-export const LayeredScene=memo(function LayeredScene({theme,backdrop,garland,gifts,landing,phase,style,visibleTree,onReady}:LayerProps){
+export const LayeredScene=memo(function LayeredScene({theme,backdrop,garland,gifts,landing,phase,style,visibleTree,hideBackdrop=false,onReady}:LayerProps){
   const season=seasons[theme]
   const [points,setPoints]=useState<{theme:Theme;values:Point[]}|null>(null)
   const dots=points?.theme===theme ? points.values : []
@@ -49,7 +49,7 @@ export const LayeredScene=memo(function LayeredScene({theme,backdrop,garland,gif
   const target=landing===null?undefined:dots[landing]
   const background=backdrop==='outdoor'?season.outdoor:backdrops[backdrop].thumbnail
   return <div className="layered-world" ref={refs} data-renderer={visibleTree?'layers':'webgl'} data-garland={garland}>
-    <div className="world-back" key={background ?? 'studio'} style={background ? {'--plate':`url(${background})`} as CSSProperties:undefined}/>
+    {!hideBackdrop && <div className="world-back" key={background ?? 'studio'} style={background ? {'--plate':`url(${background})`} as CSSProperties:undefined}/>}
     <div className="world-haze"/>
     <div className="world-floor"/>
     {visibleTree && <div className="world-tree" data-season={theme}>

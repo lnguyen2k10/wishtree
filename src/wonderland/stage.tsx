@@ -184,9 +184,9 @@ function TreeLights({anchors,rainbow}:{anchors:Vector3[];rainbow:boolean}){
 }
 
 type Props={motion:Motion|null;selection:number|null;parcels:SceneParcel[];ready:(count:number)=>void;
-  onParcel?:(parcel:SceneParcel)=>void;paused:boolean;still:boolean;onUnavailable:()=>void;garland?:Garland}
+  onParcel?:(parcel:SceneParcel)=>void;paused:boolean;still:boolean;onUnavailable:()=>void;garland?:Garland; treeScale?:number}
 
-function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailable,garland='gold'}:Props){
+function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailable,garland='gold',treeScale=1}:Props){
   const {gl,scene,viewport,size}=useThree()
   useEffect(()=>{
     const canvas=gl.domElement
@@ -279,16 +279,16 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
     }
     const moving=actor.current
     if(!moving)return
-    const branch=gift ? anchors[gift.slot]?.clone().applyAxisAngle(up,trunk.current?.rotation.y ?? 0) : undefined
+    const branch=gift ? anchors[gift.slot]?.clone().multiplyScalar(treeScale).applyAxisAngle(up,trunk.current?.rotation.y ?? 0) : undefined
     if(kind==='send' && branch){
       const p=smoothstep(t,.60,1.8)
       moving.position.set(lerp(-.23,branch.x,p),lerp(2.05,branch.y,p)+Math.sin(p*Math.PI)*1.03,lerp(4.2,branch.z,p))
-      moving.scale.setScalar(lerp(.51,giftScale,p)*(t>1.8?1+Math.sin((t-1.8)*15)*.08:1))
+      moving.scale.setScalar(lerp(.51,giftScale*treeScale,p)*(t>1.8?1+Math.sin((t-1.8)*15)*.08:1))
       moving.rotation.y=.38+p*3.2
     }else if(open){
       const p=smoothstep(t,0,1.2)
       moving.position.set(lerp(branch?.x ?? 0,0,p),lerp(branch?.y ?? 2.5,1.85,p),lerp(branch?.z ?? .8,4.55,p))
-      moving.scale.setScalar(lerp(giftScale,low?.61:.87,p))
+      moving.scale.setScalar(lerp(giftScale*treeScale,low?.61:.87,p))
       moving.rotation.y=lerp(.8,.34,p)
     }else{
       moving.position.set(low?.85:0,low?1.43:1.68,4.35)
@@ -298,7 +298,7 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
   })
   const activeSkin=motion?.parcel?.skin ?? selection
   return <group position={[viewport.width*(low?0:.025),0,0]}>
-    <group ref={trunk}>
+    <group ref={trunk} scale={treeScale}>
       <primitive object={model.root}/>
       {garland!=='off' && <TreeLights anchors={anchors} rainbow={garland==='rainbow'}/>}
       <BranchGifts anchors={anchors} parcels={attached} parts={branchParts} giftScale={giftScale}
@@ -310,7 +310,7 @@ function Scene({motion,selection,parcels,ready,onParcel,paused,still,onUnavailab
       <Gift skin={activeSkin} opening={motion?.kind==='open'?motion.at:0}/>
       {motion?.kind==='open' && <Envelope started={motion.at}/>}
     </group>}
-    <pointLight ref={starLight} position={[0,4.9,.6]} color="#ffd28d" intensity={0} distance={5}/>
+    <pointLight ref={starLight} position={[0,4.9*treeScale,.6]} color="#ffd28d" intensity={0} distance={5}/>
     <pointLight ref={keyLight} position={[.3,2.6,2.9]} color="#ffbb67" distance={10}/>
     <Atmosphere motion={motion} low={low} still={still} actor={actor}/>
   </group>

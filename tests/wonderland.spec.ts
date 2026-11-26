@@ -78,3 +78,60 @@ test('Wonderland shares the saved tree design with a separate browser context',a
     await expect(shared.getByLabel('Bối cảnh')).toHaveValue('lodge')
   }finally{await guest.close()}
 })
+
+test('Wonderland keeps a custom background private and restores the chosen tree size',async ({page,browser})=>{
+  await page.goto('/wonderland')
+  await page.getByRole('button',{name:'Bước vào Wonderland'}).click()
+  await page.getByRole('button',{name:'Trang trí cây'}).click()
+  await page.getByLabel('Loại cây').selectOption('tet')
+  const size=page.getByLabel('Kích cỡ cây')
+  const scene=page.locator('.wl')
+  await expect(size.locator('option')).toHaveText(['Nhỏ','Vừa','Lớn'])
+  await size.selectOption('small')
+  await expect(scene).toHaveAttribute('data-tree-size','small')
+  const tree=page.locator('.world-tree')
+  await expect(tree).toBeVisible()
+  const smallHeight=(await tree.boundingBox())!.height
+  await size.selectOption('large')
+  await expect(scene).toHaveAttribute('data-tree-size','large')
+  expect((await tree.boundingBox())!.height).toBeGreaterThan(smallHeight)
+
+  const upload=page.getByLabel('Ảnh nền riêng')
+  await upload.setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('invalid image')})
+  await expect(page.getByRole('alert')).toHaveText('Không đọc được ảnh đã chọn.')
+  const png=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=80
+    canvas.height=48
+    const context=canvas.getContext('2d')!
+    context.fillStyle='#315576'
+    context.fillRect(0,0,80,48)
+    return canvas.toDataURL().split(',')[1]
+  })
+  await upload.setInputFiles({name:'nha.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  const photo=page.locator('.wl-own-background')
+  await expect(photo).toHaveAttribute('src',/^data:image\/jpeg;base64,/)
+  await page.getByLabel('Nhạc nền').selectOption('celebration')
+  await page.getByRole('button',{name:'Lưu cây'}).click()
+  await page.reload()
+  await page.getByRole('button',{name:'Bước vào Wonderland'}).click()
+  await expect(photo).toBeVisible()
+  await expect(scene).toHaveAttribute('data-tree-size','large')
+  await page.getByRole('button',{name:'Chia sẻ cây'}).click()
+  const shared=await page.getByLabel('Liên kết').inputValue()
+  expect(shared).not.toContain('base64')
+  const recipient=await browser.newContext()
+  try{
+    const guest=await recipient.newPage()
+    await guest.goto(shared)
+    await expect(guest.locator('.wl')).toHaveAttribute('data-tree-size','large')
+    await expect(guest.locator('.wl-own-background')).toHaveCount(0)
+  }finally{await recipient.close()}
+
+  await page.getByRole('button',{name:'Đóng'}).click()
+  await page.getByRole('button',{name:'Trang trí cây'}).click()
+  await expect(page.getByLabel('Nhạc nền')).toHaveValue('celebration')
+  await page.getByRole('button',{name:'Gỡ ảnh nền'}).click()
+  await page.getByRole('button',{name:'Lưu cây'}).click()
+  await expect(photo).toHaveCount(0)
+})

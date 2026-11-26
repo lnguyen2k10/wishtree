@@ -6,7 +6,7 @@ import QRCode from 'qrcode'
 import { LayeredScene } from '../layered-scene'
 import { backdrops, garlands, seasons, tracks } from '../scene-catalog'
 import { startTreeMusic } from '../tree-music'
-import { designLink, readDecoration, saveDecoration, type ReviewDecoration } from './decoration'
+import { designLink, prepareBackground, readDecoration, saveDecoration, treeSizes, type ReviewDecoration } from './decoration'
 import { playCues } from './sound'
 import './style.css'
 
@@ -18,6 +18,7 @@ class StageBoundary extends Component<{children:ReactNode; fallback:()=>void},{f
   componentDidCatch(){this.props.fallback()}
   render(){return this.state.failed ? null : this.props.children}
 }
+const ignoreAnchors=()=>{}
 const sampleWishes=[
   'Chúc bạn một mùa Giáng sinh an lành và ấm áp!',
   'Mong những điều bạn đang ấp ủ sẽ sớm thành hiện thực.',
@@ -42,6 +43,8 @@ export default function Wonderland(){
   const [draft,setDraft]=useState<ReviewDecoration|null>(null)
   const [qr,setQr]=useState('')
   const [copied,setCopied]=useState(false)
+  const [preparingPhoto,setPreparingPhoto]=useState(false)
+  const photoRequest=useRef(0)
   const currentDecor=draft ?? decor
   const shareUrl=useMemo(()=>designLink(decor),[decor])
   const [panel,setPanel]=useState<Panel>(null)
@@ -147,17 +150,32 @@ export default function Wonderland(){
   }
   const changePanel=(next:Panel)=>{
     setError('')
+    photoRequest.current++
+    setPreparingPhoto(false)
     setDraft(next==='settings'?{...decor}:null)
     if(next==='share'){setCopied(false);setQr('')}
     setPanel(next)
   }
-  function updateDraft(key:keyof ReviewDecoration,value:string){
+  function updateDraft<K extends keyof ReviewDecoration>(key:K,value:ReviewDecoration[K]){
     setDraft(previous=>previous?{...previous,[key]:value}:previous)
+  }
+  async function chooseBackground(file:File){
+    const request=++photoRequest.current
+    setPreparingPhoto(true)
+    setError('')
+    try{
+      const photo=await prepareBackground(file)
+      if(request===photoRequest.current)updateDraft('photo',photo)
+    }catch(error){
+      if(request===photoRequest.current)setError(error instanceof Error?error.message:'Chưa mở được ảnh nền.')
+    }finally{
+      if(request===photoRequest.current)setPreparingPhoto(false)
+    }
   }
   function commitDecoration(event:FormEvent){
     event.preventDefault()
     const title=draft?.title.trim()
-    if(!draft || !title)return
+    if(!draft || !title || preparingPhoto)return
     try{
       const next={...draft,title}
       saveDecoration(next)
@@ -166,16 +184,18 @@ export default function Wonderland(){
     }catch{setError('Chưa lưu được trang trí trên thiết bị này.')}
   }
   const sceneGifts=useMemo(()=>ledger.parcels.map(item=>({s:item.slot,v:item.skin})),[ledger.parcels])
-  const layered=currentDecor.theme==='tet' || currentDecor.backdrop!=='outdoor'
+  const layered=currentDecor.theme==='tet' || currentDecor.backdrop!=='outdoor' || !!currentDecor.photo || !renderStage
   useEffect(()=>{if(currentDecor.theme==='tet')setChristmasReady(false)},[currentDecor.theme])
+  const treeScale=treeSizes[currentDecor.size].scale
   const visibleSkin=panel==='pick'||panel==='compose'?selected:null
-  return <main className="wl" data-custom-backdrop={layered} data-panel={panel ?? undefined} data-rendered={ready} data-motion={motion?.kind} data-entered={entered}>
+  return <main className="wl" style={{'--wl-tree-scale':treeScale} as CSSProperties} data-tree-size={currentDecor.size} data-custom-backdrop={layered} data-panel={panel ?? undefined} data-rendered={ready} data-motion={motion?.kind} data-entered={entered}>
+    {entered && currentDecor.photo && <img className="wl-own-background" src={currentDecor.photo} alt="" aria-hidden="true"/>}
     <div className="wl-world">
       {entered && layered && <LayeredScene theme={currentDecor.theme} backdrop={currentDecor.backdrop} garland={currentDecor.garland}
         gifts={sceneGifts} landing={motion?.kind==='send'?motion.parcel?.slot ?? null:null} style={motion?.parcel?.skin ?? selected}
-        phase={motion?.kind==='open'?5:0} visibleTree={!ready} onReady={()=>{}}/>}
+        phase={motion?.kind==='open'?5:0} visibleTree={!ready} hideBackdrop={!!currentDecor.photo} onReady={ignoreAnchors}/>}
       {entered && currentDecor.theme==='christmas' && renderStage && <StageBoundary fallback={showFallback}><Suspense fallback={null}>
-        <Stage motion={motion} selection={visibleSkin} parcels={ledger.parcels} paused={!!panel} still={still} garland={currentDecor.garland}
+        <Stage motion={motion} selection={visibleSkin} parcels={ledger.parcels} paused={!!panel} still={still} garland={currentDecor.garland} treeScale={treeScale}
           ready={()=>setChristmasReady(true)} onParcel={item=>{const selected=ledger.parcels.find(parcel=>parcel.id===item.id);if(selected)open(selected)}} onUnavailable={showFallback}/>
       </Suspense></StageBoundary>}
     </div>
@@ -216,22 +236,32 @@ export default function Wonderland(){
       </div>
       {panel==='settings' && draft && <form onSubmit={commitDecoration}>
         <label>Tên cây<input required maxLength={60} value={draft.title} onChange={event=>updateDraft('title',event.target.value)}/></label>
-        <label>Loại cây<select value={draft.theme} onChange={event=>updateDraft('theme',event.target.value)}>
+        <label>Loại cây<select value={draft.theme} onChange={event=>updateDraft('theme',event.target.value as ReviewDecoration['theme'])}>
           {Object.entries(seasons).map(([id,item])=><option key={id} value={id}>{id==='tet'?'Cây mai đón Tết':item.name}</option>)}
         </select></label>
-        <label>Bối cảnh<select value={draft.backdrop} onChange={event=>updateDraft('backdrop',event.target.value)}>
+        <label>Kích cỡ cây<select value={draft.size} onChange={event=>updateDraft('size',event.target.value as ReviewDecoration['size'])}>
+          {Object.entries(treeSizes).map(([id,item])=><option key={id} value={id}>{item.label}</option>)}
+        </select></label>
+        <label>Bối cảnh<select value={draft.backdrop} onChange={event=>updateDraft('backdrop',event.target.value as ReviewDecoration['backdrop'])}>
           {Object.entries(backdrops).map(([id,item])=><option key={id} value={id}>{item.name}</option>)}
         </select></label>
-        <label>Dây đèn<select value={draft.garland} onChange={event=>updateDraft('garland',event.target.value)}>
+        <label>Ảnh nền riêng<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{
+          const file=event.currentTarget.files?.[0]
+          event.currentTarget.value=''
+          if(file)void chooseBackground(file)
+        }}/></label>
+        {preparingPhoto && <p role="status">Đang xử lý ảnh nền…</p>}
+        {draft.photo && <button type="button" className="wl-secondary" disabled={preparingPhoto} onClick={()=>updateDraft('photo',undefined)}>Gỡ ảnh nền</button>}
+        <label>Dây đèn<select value={draft.garland} onChange={event=>updateDraft('garland',event.target.value as ReviewDecoration['garland'])}>
           {Object.entries(garlands).map(([id,item])=><option key={id} value={id}>{item.name}</option>)}
         </select></label>
-        <label>Nhạc nền<select value={draft.music} onChange={event=>updateDraft('music',event.target.value)}>
+        <label>Nhạc nền<select value={draft.music} onChange={event=>updateDraft('music',event.target.value as ReviewDecoration['music'])}>
           {Object.entries(tracks).map(([id,label])=><option key={id} value={id}>{label}</option>)}
         </select></label>
-        <button className="wl-primary" type="submit">Lưu cây</button>
+        <button className="wl-primary" type="submit" disabled={preparingPhoto}>Lưu cây</button>
       </form>}
       {panel==='share' && <>
-        <p>Link chia sẻ tên cây và trang trí. Quà thử vẫn nằm trên thiết bị này.</p>
+        <p>Link chia sẻ tên cây, kích cỡ và trang trí. Ảnh nền riêng và quà thử lưu trên thiết bị này.</p>
         {qr && <img className="wl-qr" src={qr} width={158} height={158} alt="Mã QR chia sẻ thiết kế cây"/>}
         <label>Liên kết<input readOnly value={shareUrl} onFocus={event=>event.target.select()}/></label>
         <button className="wl-primary" onClick={async()=>{

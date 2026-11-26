@@ -463,6 +463,10 @@ function App() {
     const artwork=new Image()
     artwork.src='/media/reveal.webp'
     setModel(false)
+    if(reducedMotion){
+      finishReveal()
+      return
+    }
     setModal(null)
     setCountdownFrame(3)
     setPhase(1)
